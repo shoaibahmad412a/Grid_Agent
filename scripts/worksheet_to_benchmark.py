@@ -1,6 +1,6 @@
 """Turn the filled-in worksheet into the two benchmark files, then validate them.
 
-Reads data/benchmark_worksheet.csv after the researcher has filled the `text`
+Reads the worksheet (.csv, or the .xlsx copy if it is newer) after the researcher has filled the `text`
 and `note` columns, and writes data/requests.jsonl and data/ground_truth.jsonl.
 It copies the researcher's words exactly; it never writes or changes wording.
 Refuses to run while any row has an empty text or note, and refuses to overwrite
@@ -17,6 +17,28 @@ import _common  # noqa: F401
 from _common import REQUESTS, TRUTH, WORKSHEET, add_case_arg
 
 from validate_benchmark import validate
+
+
+def default_worksheet():
+    """The worksheet to read: the Excel copy if it exists and is newer than the CSV, else the CSV."""
+    xlsx = WORKSHEET.with_suffix(".xlsx")
+    if xlsx.exists() and (not WORKSHEET.exists() or xlsx.stat().st_mtime > WORKSHEET.stat().st_mtime):
+        return xlsx
+    return WORKSHEET
+
+
+def read_worksheet(path):
+    """Rows of a worksheet in .csv or .xlsx form, as dicts of strings."""
+    path = str(path)
+    if path.endswith(".xlsx"):
+        from openpyxl import load_workbook
+        ws = load_workbook(path, read_only=True).active
+        values = list(ws.iter_rows(values_only=True))
+        header = [str(h) for h in values[0]]
+        return [{h: ("" if v is None else str(v)) for h, v in zip(header, row)}
+                for row in values[1:] if any(v is not None for v in row)]
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
 
 
 def convert(rows):
@@ -38,13 +60,14 @@ def convert(rows):
 def main():
     ap = argparse.ArgumentParser()
     add_case_arg(ap)
-    ap.add_argument("--worksheet", default=str(WORKSHEET))
+    ap.add_argument("--worksheet", default=None, help="worksheet .csv or .xlsx (default: the newer of the two)")
     ap.add_argument("--force", action="store_true", help="overwrite existing benchmark files")
     a = ap.parse_args()
+    a.worksheet = a.worksheet or str(default_worksheet())
     if (REQUESTS.exists() or TRUTH.exists()) and not a.force:
         raise SystemExit(f"{REQUESTS} or {TRUTH} exists; use --force to overwrite")
-    with open(a.worksheet, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_worksheet(a.worksheet)
+    print(f"read {a.worksheet}")
     try:
         reqs, truth = convert(rows)
     except ValueError as exc:

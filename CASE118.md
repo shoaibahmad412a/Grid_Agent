@@ -40,9 +40,28 @@ requests.
   the model reading the `scale_cost` example's "G3" as the only generator whose
   cost could change. Choose with `run_all.py --prompt v1|v2`. Every run record
   now stores `prompt_version`.
-- `make_worksheet.py --case 118` writes 60 checked scenarios: 14 outage, 14 gen,
-  12 load, 10 combined and 10 impossible. The impossible ones cover R2, R4, R5,
-  R8, R9 and R10.
+- `make_worksheet.py --case 118` writes 60 checked scenarios, as CSV and as an
+  Excel copy (`benchmark_worksheet.xlsx`): 14 outage, 18 gen, 12 load,
+  7 combined and 9 impossible. The impossible ones cover R2, R4, R5, R8, R9
+  and R10. `worksheet_to_benchmark.py` reads whichever of the two files was
+  saved last.
+
+## How the 118-bus cases were picked (Shoaib's name rule)
+
+- **Lines:** L47, L78, L81 and L89, plus each letter of SHOAIB × 5:
+  S=19 → L95, H=8 → L40, O=15 → L75, A=1 → L5, I=9 → L45, B=2 → L10.
+  Each one is out alone, and four "storm" cases take two out together.
+- **Generators:** each letter of SHOAIB AHMAD by its alphabet position, counted
+  along the 19 units that produce power. This rule skips the synchronous
+  condensers, whose outage changes nothing. It gives S=G51, H=G22, O=G39, A=G5,
+  I=G25, B=G6, M=G30, D=G12. The cases take 1, 2 or 3 units out at a time.
+- **Kept realistic:** cases with no feasible answer become refusal cases. These
+  are G5 alone, G6+G30+G12, and all 8 name units out, which leaves 3,666 MW
+  for a 4,242 MW load. The other 8-unit sets would have filled the benchmark
+  with impossible cases, so they were dropped. The load changes stay within
+  ±30%.
+- **Cost effect:** the chosen lines are lightly loaded, so taking them out
+  changes the cost by under 0.1%. The generator cases change it by up to +7.6%.
 - `scripts/estimate_cost.py` estimates the API cost before a run. It is
   calibrated on the pilot's logged calls; re-predicting the pilot gives 754k
   input and 134k output tokens, against the 723k and 134k actually logged.
