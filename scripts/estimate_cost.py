@@ -37,10 +37,10 @@ from src.agent import set_prompt_version, system_prompt_direct, system_prompt_ed
 from src.dcopf import solve_dcopf
 from src.network import load_case
 
-from src.pricing import PRICES as _P
+from src.pricing import PRICES as _P, STUDY_MODELS
 
 PRICES = {k: (v[0], v[2]) for k, v in _P.items()}   # (input, output) $ per 1M tokens
-DEFAULT_MODELS = "gpt-5-nano,gpt-6-luna,gpt-6.1-terra"
+DEFAULT_MODELS = ",".join(STUDY_MODELS)
 DEFAULT_CALIBRATION = ROOT / "results" / "raw"
 JSON_TOKENS_PER_GEN = 7          # Mode 1 reply grows by about '"G12": 123.4, ' per generator
 AVG_REQUEST_CHARS = 120          # a typical operator request in the pilot

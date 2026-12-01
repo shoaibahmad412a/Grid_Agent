@@ -87,13 +87,24 @@ python scripts/export_failures.py --case 118
 
 ## Step 8: several models
 
-- `run_all.py --models a,b,c` runs the models one after the other. Each model
-  gets its own files, `results/.../runs/api-gpt-6-luna_m2_r1.jsonl` and the
-  matching raw log, so models never overwrite each other. Without `--models`,
-  the pilot naming (`api_m2_r1`) and the model in `.env` are used as before.
-- The open-weight model runs locally with Ollama at no API cost:
-  `--backend ollama --models gpt-oss:20b`, giving the series
-  `ollama-gpt-oss-20b`. Its energy is measured with CodeCarbon.
+- The study's three models are listed once, in `src/pricing.py`
+  (`STUDY_MODELS`): gpt-5-nano, gpt-6-luna and gpt-6.1-terra. One API key in
+  `.env` serves all three. `python scripts/list_models.py` marks each one OK
+  or NOT AVAILABLE for your key.
+- `run_all.py --models gpt-6-luna` runs one model. Every file starts with the
+  model name: `results/.../runs/gpt-6-luna_m2_r1.jsonl` and the matching raw
+  log, so models never overwrite each other. (`--models a,b,c` also works and
+  runs them one after the other.) Without `--models`, the pilot naming
+  (`api_m2_r1`) and the model in `.env` are used as before.
+- **One results folder per model:** add `--model gpt-6-luna` to
+  `evaluate_runs.py`, `make_figures.py` and `ac_check.py`. Everything goes
+  to `results/case118/gpt-6-luna/`, and every file name starts with
+  `gpt-6-luna_`: `_by_mode.md`, `_by_group.md`, `_scored.csv`, `_cost.md`,
+  the figures, and `_ac_by_mode.md`. Without `--model`, the scripts compare
+  all models together, which is the table and figure d for the paper.
+- The code can also run an open-weight model locally with Ollama
+  (`--backend ollama --models gpt-oss:20b`, series `ollama-gpt-oss-20b`).
+  This study does not use it: only the three OpenAI models are run.
 - **Money:**
   - Every record stores `cost_usd`, worked out from its tokens and
     `src/pricing.py`, including OpenAI's cheaper cached-input tokens.
@@ -115,24 +126,44 @@ python scripts/export_failures.py --case 118
   the run stops at the first request. Then clear `LLM_API_EFFORT` in `.env`
   and run again.
 
-### Running the $4 plan
+### Running the $4 plan, one model at a time
+
+Estimated cost (`estimate_cost.py`, calibrated on the pilot): on 118-bus,
+60 requests x 4 modes x 3 repeats, gpt-5-nano about $0.28, gpt-6-luna $0.24
+and gpt-6.1-terra $2.38; on 30-bus, gpt-6-luna $0.07 and gpt-6.1-terra $0.71.
+Together about $3.70. Each `--max-spend` below is a little above its
+estimate, so a run cannot run away.
 
 ```bash
-python scripts/list_models.py                                   # can the key use these models?
+python scripts/list_models.py                    # all three study models should say OK
+python scripts/run_all.py --case 118 --modes 2,3,4 --backend rules --all   # free baseline, once
+
 # 1. trial: 2 requests per model, then check the real cost
-python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna,gpt-6.1-terra --ids R01,R51 --max-spend 0.10
+python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano --ids R01,R51 --max-spend 0.05
 python scripts/spend_report.py --since 2026-12-01
-# 2. main 118-bus run, cheapest model first
-python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna,gpt-6.1-terra --all --repeats 3 --max-spend 3.00
-# 3. 30-bus comparison with the pilot prompt
-python scripts/run_all.py --case 30 --modes all --backend api --models gpt-6-luna,gpt-6.1-terra --all --repeats 3 --max-spend 0.85
-# open-weight model, free (needs Ollama on this computer)
-python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all --repeats 3
-# rule-based baseline (free, no LLM) and the AC check of every dispatch
-python scripts/run_all.py --case 118 --modes 2,3,4 --backend rules --all
+
+# 2. one model, the whole 118-bus run, then its own results folder
+python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano --all --repeats 3 --max-spend 0.35
+python scripts/evaluate_runs.py --case 118 --model gpt-5-nano
+python scripts/make_figures.py --case 118 --model gpt-5-nano
+python scripts/ac_check.py --case 118 --model gpt-5-nano
+python scripts/spend_report.py --since 2026-12-01
+
+# 3. the next model: the same commands, only the model name changes
+#    gpt-6-luna: --max-spend 0.30      gpt-6.1-terra: --max-spend 2.60
+
+# 4. 30-bus comparison with the pilot prompt (gpt-5-nano is the pilot itself)
+python scripts/run_all.py --case 30 --modes all --backend api --models gpt-6-luna --all --repeats 3 --max-spend 0.10
+python scripts/evaluate_runs.py --case 30 --model gpt-6-luna
+#    then gpt-6.1-terra with --max-spend 0.80
+
+# 5. all models together (comparison table, figure d, AC table)
 python scripts/evaluate_runs.py --case 118 && python scripts/make_figures.py --case 118
 python scripts/ac_check.py --case 118
 ```
+
+If a run stops (budget or a network error), run the same command again: it
+continues where it stopped.
 
 ## Step 9: AC check and rule-based baseline
 

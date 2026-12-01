@@ -18,10 +18,12 @@ stays within its limits whenever it does so in the reference (losses can push
 the slack over its Pmax even for the optimum).
 
 Writes ac_scored.csv (one row per checked dispatch) and ac_by_mode.csv/.md
-to --out (default <results>/tables). Percentages are of all records on doable requests, so a
-refusal or a failed run counts as not AC-feasible, as in the DC success rate.
+to --out (default <results>/tables). --model checks one model only and writes
+<results>/<model>/<model>_ac_scored.csv and <model>_ac_by_mode.csv/.md.
+Percentages are of all records on doable requests, so a refusal or a failed
+run counts as not AC-feasible, as in the DC success rate.
 
-Usage: python scripts/ac_check.py [--case 30|118] [--runs DIR] [--out DIR]
+Usage: python scripts/ac_check.py [--case 30|118] [--runs DIR] [--out DIR] [--model NAME]
 """
 import argparse
 import os
@@ -35,7 +37,8 @@ import pandas as pd
 from src.acpf import ac_check
 from src.dcopf import solve_dcopf
 from src.edits import apply_edits
-from src.evaluate import gt_editset, load_runs, read_jsonl, to_markdown
+from src.evaluate import gt_editset, load_runs, model_dir, read_jsonl, select_model, to_markdown
+from src.pricing import model_slug, short_name
 
 HAS_DISPATCH = ("solved", "dispatched", "VERIFY_FAILED")
 
@@ -117,7 +120,8 @@ def main():
     add_case_arg(ap)
     ap.add_argument("--truth", default=str(TRUTH))
     ap.add_argument("--runs", default=str(RESULTS / "runs"))
-    ap.add_argument("--out", default=str(RESULTS / "tables"))
+    ap.add_argument("--out", default=None, help="output folder (default results/tables, or the model's folder)")
+    ap.add_argument("--model", default=None, help="check one model only, e.g. gpt-6-luna")
     a = ap.parse_args()
     from src.network import load_case
     net = load_case(str(CASE))
@@ -125,23 +129,29 @@ def main():
     records = load_runs(a.runs)
     if not records:
         raise SystemExit(f"no run files in {a.runs}")
+    prefix = ""
+    if a.model:
+        records = select_model(records, a.model)
+        if not records:
+            raise SystemExit(f"no runs of {a.model} in {a.runs}")
+        prefix = model_slug(short_name(a.model)) + "_"
     print(f"AC check of {len(records)} records on {CASE.stem} ...")
     ref = reference(truth, net, CASE)
     refs = {r["id"]: r for r in ref.to_dict("records")}
     df = pd.concat([ref, check_runs(records, truth, net, CASE, refs=refs)], ignore_index=True)
-    out = Path(a.out)
+    out = Path(a.out) if a.out else (model_dir(RESULTS, a.model) if a.model else RESULTS / "tables")
     os.makedirs(out, exist_ok=True)
     keep = [c for c in df.columns if c not in ("ac_v_violations", "ac_q_violations", "ac_overloads")]
     flat = df[keep].copy()
     for c in ("ac_overloads", "ac_v_violations", "ac_q_violations"):
         if c in df:
             flat[c] = df[c].apply(lambda v: " ".join(map(str, v)) if isinstance(v, list) else "")
-    flat.to_csv(out / "ac_scored.csv", index=False, encoding="utf-8")
+    flat.to_csv(out / f"{prefix}ac_scored.csv", index=False, encoding="utf-8")
     s = summarize(df).round(2)
-    s.to_csv(out / "ac_by_mode.csv", index=False, encoding="utf-8")
-    (out / "ac_by_mode.md").write_text(to_markdown(s), encoding="utf-8")
+    s.to_csv(out / f"{prefix}ac_by_mode.csv", index=False, encoding="utf-8")
+    (out / f"{prefix}ac_by_mode.md").write_text(to_markdown(s), encoding="utf-8")
     print(to_markdown(s))
-    print(f"saved {out / 'ac_by_mode.md'} and ac_scored.csv")
+    print(f"saved {out / (prefix + 'ac_by_mode.md')} and {prefix}ac_scored.csv")
 
 
 if __name__ == "__main__":

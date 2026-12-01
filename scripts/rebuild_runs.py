@@ -25,6 +25,7 @@ from src.dcopf import solve_dcopf
 from src.evaluate import read_jsonl, score_all
 from src.llm import LLM, _meta
 from src.network import load_case
+from src.pricing import backend_of
 from run_all import run_one
 
 
@@ -61,7 +62,7 @@ def rebuild(raw_dir: Path, out_dir: Path, requests: list[dict]) -> list[dict]:
     for path in sorted(raw_dir.glob("*_m*_r*.jsonl")):
         m = re.fullmatch(r"(.+)_m(\d)_r(\d+)", path.stem)
         series, mode, rep = m.group(1), int(m.group(2)), int(m.group(3))
-        backend = series.split("-", 1)[0]          # "api-gpt-6-luna" -> "api"
+        backend = backend_of(series)               # "gpt-6-luna" -> "api", "rules" -> "rules"
         by_id = defaultdict(list)
         entries = read_jsonl(path)
         for e in entries:
