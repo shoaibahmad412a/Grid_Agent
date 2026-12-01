@@ -16,6 +16,7 @@ from src.dcopf import solve_dcopf
 from src.dcpf import dc_power_flow
 from src.edits import ParseError, apply_edits, canonical_diff, editset_from_obj
 from src.network import Network
+from src.pricing import cost_usd
 
 GROUPS = ["outage", "gen", "load", "combined", "impossible"]
 TARGET_COUNTS = {"outage": 10, "gen": 10, "load": 8, "combined": 6, "impossible": 6}
@@ -91,6 +92,10 @@ def score_record(rec: dict, item: dict, net: Network, gt_cache: dict | None = No
            "outcome": rec.get("outcome"), "impossible": impossible, "refused": refused,
            "retries_used": rec.get("retries_used", 0), "latency_s": rec.get("latency_s"),
            "tokens_in": rec.get("tokens_in"), "tokens_out": rec.get("tokens_out"),
+           "tokens_cached": rec.get("tokens_cached"), "series": rec.get("series") or rec.get("backend"),
+           "cost_usd": rec["cost_usd"] if rec.get("cost_usd") is not None else cost_usd(
+               rec.get("model"), rec.get("tokens_in"), rec.get("tokens_out"), rec.get("tokens_cached"),
+               backend=rec.get("backend") or "api"),
            "energy_kwh": rec.get("energy_kwh"), "extra_changes": len(rec.get("extra_changes") or [])}
 
     if impossible:
@@ -127,12 +132,18 @@ def score_record(rec: dict, item: dict, net: Network, gt_cache: dict | None = No
 
 
 def load_runs(runs_dir="results/runs") -> list[dict]:
-    """All records from results/runs/<backend>_m<k>_r<n>.jsonl, with repeat set."""
+    """All records from results/runs/<series>_m<k>_r<n>.jsonl, with repeat, run_id and series set.
+
+    series is the file-name prefix: the backend alone for pilot-style files ("api"),
+    or backend-model for multi-model runs ("api-gpt-6-luna")."""
     recs = []
     for p in sorted(Path(runs_dir).glob("*_m*_r*.jsonl")):
         rep = int(p.stem.rsplit("_r", 1)[1])
+        series = p.stem.rsplit("_m", 1)[0]
         for r in read_jsonl(p):
             r.setdefault("repeat", rep)
+            r.setdefault("run_id", p.stem)
+            r.setdefault("series", series)
             recs.append(r)
     return recs
 
@@ -222,8 +233,27 @@ def write_tables(df: pd.DataFrame, out_dir="results/tables") -> dict:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     by_mode = aggregate(df, ["backend", "model", "mode"])
-    by_group = aggregate(df, ["backend", "mode", "group"])
-    for name, t in (("by_mode", by_mode), ("by_group", by_group)):
+    several = df.groupby("backend")["model"].nunique().max() > 1   # several models per backend
+    by_group = aggregate(df, ["backend", "model", "mode", "group"] if several else ["backend", "mode", "group"])
+    frames = [("by_mode", by_mode), ("by_group", by_group)]
+    if "cost_usd" in df:
+        frames.append(("cost_by_model", cost_table(df)))
+    for name, t in frames:
         t.to_csv(out / f"{name}.csv", index=False, encoding="utf-8")
         (out / f"{name}.md").write_text(to_markdown(t), encoding="utf-8")
-    return {"by_mode": by_mode, "by_group": by_group}
+    return dict(frames)
+
+
+def cost_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Tokens and dollars per series/model: decisions, tokens in/out/cached, $ total, $ per decision.
+
+    $ comes from src/pricing.py (None-priced models show NaN; local models $0)."""
+    rows = []
+    for (series, model), g in df.groupby(["series", "model"], dropna=False):
+        cost = pd.to_numeric(g["cost_usd"], errors="coerce")
+        rows.append({"series": series, "model": model, "decisions": int(len(g)),
+                     "tokens_in": int(g["tokens_in"].fillna(0).sum()), "tokens_out": int(g["tokens_out"].fillna(0).sum()),
+                     "tokens_cached": int(pd.to_numeric(g.get("tokens_cached"), errors="coerce").fillna(0).sum()),
+                     "cost_usd": round(float(cost.sum()), 6) if cost.notna().any() else np.nan,
+                     "cost_usd_per_decision": round(float(cost.mean()), 6) if cost.notna().any() else np.nan})
+    return pd.DataFrame(rows)

@@ -132,6 +132,7 @@ class _Session:
         self.messages = [{"role": "system", "content": system}, {"role": "user", "content": request["text"]}]
         self.attempts: list[dict] = []
         self.tokens_in = self.tokens_out = 0
+        self.tokens_cached = None
         self.latency = 0.0
         self.energy: float | None = None
         self.energy_note = None
@@ -144,6 +145,8 @@ class _Session:
         self.latency += meta.get("latency_s") or 0.0
         self.tokens_in += meta.get("tokens_in") or 0
         self.tokens_out += meta.get("tokens_out") or 0
+        if meta.get("tokens_cached") is not None:
+            self.tokens_cached = (self.tokens_cached or 0) + meta["tokens_cached"]
         if meta.get("energy_kwh") is not None:
             self.energy = (self.energy or 0.0) + meta["energy_kwh"]
         self.energy_note = meta.get("energy_note")
@@ -159,6 +162,7 @@ class _Session:
                              "model": meta.get("model"), "prompt": self.messages[:-1], "raw_reply": text,
                              "parsed": parsed, "issues": att["issues"], "latency_s": meta.get("latency_s"),
                              "tokens_in": meta.get("tokens_in"), "tokens_out": meta.get("tokens_out"),
+                             "tokens_cached": meta.get("tokens_cached"),
                              "energy_kwh": meta.get("energy_kwh"), "energy_note": meta.get("energy_note"),
                              "error": meta.get("error"), "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
@@ -168,6 +172,7 @@ class _Session:
                "prompt_version": PROMPT_VERSION if self.mode != 1 else "v1",
                "attempts": self.attempts, "retries_used": max(0, len(self.attempts) - 1),
                "latency_s": self.latency, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+               "tokens_cached": self.tokens_cached,
                "energy_kwh": self.energy, "energy_note": self.energy_note,
                "raw_reply": self.attempts[-1]["raw_reply"] if self.attempts else None}
         rec.update(kw)

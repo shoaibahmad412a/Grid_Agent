@@ -3,6 +3,10 @@
 a. feasibility and edit accuracy by mode (grouped bars, error bars = std over repeats)
 b. heatmap request group x mode, cell = success rate
 c. energy and latency per decision by mode, with the DC-OPF solve for scale
+d. (several models only) success rate by mode for every model, and $ per decision
+
+Figures a and b are drawn once per series: the backend for pilot-style runs
+("api"), or backend-model for multi-model runs ("api-gpt-6-luna").
 
 Usage: python scripts/make_figures.py [--truth PATH] [--requests PATH]
 """
@@ -40,7 +44,7 @@ def _style(ax, title, ylabel):
 
 
 def fig_a(by_mode, backend):
-    t = by_mode[by_mode["backend"] == backend].sort_values("mode")
+    t = by_mode[by_mode["series"] == backend].sort_values("mode")
     modes = t["mode"].tolist()
     x = np.arange(len(modes))
     fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=150)
@@ -63,12 +67,12 @@ def fig_a(by_mode, backend):
     fig.tight_layout()
     fig.savefig(FIG / f"a_feasibility_accuracy_{backend}.png")
     plt.close(fig)
-    t[["backend", "mode", "feasibility_pct_mean", "feasibility_pct_std", "edit_accuracy_mean",
+    t[["series", "mode", "feasibility_pct_mean", "feasibility_pct_std", "edit_accuracy_mean",
        "edit_accuracy_std"]].to_csv(FIG / f"a_feasibility_accuracy_{backend}.csv", index=False)
 
 
 def fig_b(df, backend):
-    d = df[df["backend"] == backend]
+    d = df[df["series"] == backend]
     modes = sorted(d["mode"].unique())
     grid = np.full((len(GROUPS), len(modes)), np.nan)
     for i, g in enumerate(GROUPS):
@@ -101,8 +105,8 @@ def fig_b(df, backend):
 
 
 def fig_c(by_mode, opf_energy):
-    t = by_mode.sort_values(["backend", "mode"])
-    labels = [f"{b}\nM{m}" for b, m in zip(t["backend"], t["mode"])] + ["DC-OPF\nsolve"]
+    t = by_mode.sort_values(["series", "mode"])
+    labels = [f"{b}\nM{m}" for b, m in zip(t["series"], t["mode"])] + ["DC-OPF\nsolve"]
     lat = list(t["latency_s_mean"]) + [opf_energy.get("seconds_per_solve", np.nan)]
     en = list(t["energy_kwh_per_decision_mean"]) + [opf_energy.get("energy_kwh_per_solve") or np.nan]
     fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.8), dpi=150)
@@ -131,6 +135,46 @@ def fig_c(by_mode, opf_energy):
         .to_csv(FIG / "c_energy_latency.csv", index=False)
 
 
+# categorical slots (dataviz reference palette), fixed order
+SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
+
+
+def fig_d(by_mode, df):
+    """Model comparison: success % by mode (grouped bars, std over repeats) and $ per decision."""
+    import pandas as pd
+    series = sorted(by_mode["series"].unique())[:len(SLOTS)]
+    modes = sorted(by_mode["mode"].unique())
+    x = np.arange(len(modes))
+    w = 0.8 / len(series)
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), dpi=150, gridspec_kw={"width_ratios": [2.2, 1]})
+    ax = axes[0]
+    for k, s in enumerate(series):
+        t = by_mode[by_mode["series"] == s].set_index("mode").reindex(modes)
+        vals, err = t["success_pct_mean"].to_numpy(float), t["success_pct_std"].to_numpy(float)
+        ax.bar(x + (k - (len(series) - 1) / 2) * w, vals, w * 0.92, yerr=err, color=SLOTS[k], label=s,
+               error_kw={"ecolor": INK2, "elinewidth": 1, "capsize": 2})
+    ax.set_xticks(x, [f"M{m}" for m in modes])
+    ax.set_ylim(0, 112)
+    _style(ax, "Success rate by mode and model", "% of requests")
+    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), ncols=min(4, len(series)), fontsize=8)
+    ax = axes[1]
+    cost = df.groupby("series")["cost_usd"].apply(lambda c: pd.to_numeric(c, errors="coerce").mean()).reindex(series)
+    v = cost.to_numpy(float)
+    ok = ~np.isnan(v)
+    ax.bar(np.arange(len(series))[ok], v[ok], 0.6, color=[SLOTS[k] for k in range(len(series)) if ok[k]])
+    for i, vi in enumerate(v):
+        ax.text(i, (vi if ok[i] else 0) * 1.02, f"${vi:.4f}" if ok[i] else "n/a", ha="center", va="bottom",
+                fontsize=7, color=INK2)
+    ax.set_xticks(range(len(series)), [s.split("-", 1)[-1] for s in series], fontsize=7, rotation=20)
+    _style(ax, "Cost per decision", "US$")
+    fig.tight_layout()
+    fig.savefig(FIG / "d_model_comparison.png")
+    plt.close(fig)
+    out = by_mode[["series", "mode", "success_pct_mean", "success_pct_std"]].copy()
+    out["cost_usd_per_decision"] = out["series"].map(cost)
+    out.to_csv(FIG / "d_model_comparison.csv", index=False)
+
+
 def main():
     ap = argparse.ArgumentParser()
     add_case_arg(ap)
@@ -142,10 +186,12 @@ def main():
     df = score_all(load_runs(a.runs), read_jsonl(a.truth), net)
     if df.empty:
         raise SystemExit("no scored runs found in " + a.runs)
-    by_mode = aggregate(df, ["backend", "mode"])
-    for b in sorted(df["backend"].unique()):
+    by_mode = aggregate(df, ["series", "mode"])
+    for b in sorted(df["series"].unique()):
         fig_a(by_mode, b)
         fig_b(df, b)
+    if df["series"].nunique() > 1:
+        fig_d(by_mode, df)
     e_path = RESULTS / "tables" / "opf_energy.json"
     opf_energy = json.loads(e_path.read_text()) if e_path.exists() else {}
     fig_c(by_mode, opf_energy)

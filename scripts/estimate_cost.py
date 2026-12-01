@@ -14,9 +14,9 @@ Other models, especially reasoning ones, can write more or fewer tokens, so
 treat the numbers as a guide and run a few requests per model first
 (run_all.py --ids R01,R02 --repeats 1), then recalibrate with --calibrate.
 
-Prices: PRICES below, in $ per 1M tokens (input, output), checked on
-2026-12-01 at https://developers.openai.com/api/docs/pricing. Override or add
-one with --price name=input,output. Use scripts/list_models.py to see which
+Prices: src/pricing.py, in $ per 1M tokens, checked on 2026-12-01 at
+https://developers.openai.com/api/docs/pricing. Override or add one with
+--price name=input,output. Cached input is not counted here (an upper bound). Use scripts/list_models.py to see which
 models your key can call.
 
 Usage:
@@ -37,13 +37,10 @@ from src.agent import set_prompt_version, system_prompt_direct, system_prompt_ed
 from src.dcopf import solve_dcopf
 from src.network import load_case
 
-# $ per 1M tokens (input, output), standard tier.
-PRICES = {
-    "gpt-5-nano": (0.05, 0.40),     # pilot model; launch price, no longer listed on the pricing page: check your dashboard
-    "gpt-6-luna": (0.05, 0.25),
-    "gpt-6.1-terra": (0.50, 2.50),
-    "gpt-6.2-sol": (2.00, 10.00),
-}
+from src.pricing import PRICES as _P
+
+PRICES = {k: (v[0], v[2]) for k, v in _P.items()}   # (input, output) $ per 1M tokens
+DEFAULT_MODELS = "gpt-5-nano,gpt-6-luna,gpt-6.1-terra"
 DEFAULT_CALIBRATION = ROOT / "results" / "raw"
 JSON_TOKENS_PER_GEN = 7          # Mode 1 reply grows by about '"G12": 123.4, ' per generator
 AVG_REQUEST_CHARS = 120          # a typical operator request in the pilot
@@ -102,7 +99,7 @@ def main():
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--modes", default="all", help="all, or e.g. 2,3,4")
     ap.add_argument("--budget", type=float, default=5.0, help="$ available, to show how many requests fit")
-    ap.add_argument("--models", default=",".join(PRICES), help="comma-separated model names")
+    ap.add_argument("--models", default=DEFAULT_MODELS, help="comma-separated model names")
     ap.add_argument("--price", action="append", default=[], help="name=input,output in $ per 1M tokens")
     ap.add_argument("--calibrate", default=str(DEFAULT_CALIBRATION), help="folder of raw call logs to calibrate on")
     ap.add_argument("--prompt", default="v2", choices=["v1", "v2"])
