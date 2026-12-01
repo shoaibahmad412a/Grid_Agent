@@ -16,7 +16,7 @@ from src.dcopf import solve_dcopf
 from src.dcpf import dc_power_flow
 from src.edits import ParseError, apply_edits, canonical_diff, editset_from_obj
 from src.network import Network
-from src.pricing import cost_usd
+from src.pricing import cost_usd, model_slug, short_name
 
 GROUPS = ["outage", "gen", "load", "combined", "impossible"]
 TARGET_COUNTS = {"outage": 10, "gen": 10, "load": 8, "combined": 6, "impossible": 6}
@@ -134,8 +134,8 @@ def score_record(rec: dict, item: dict, net: Network, gt_cache: dict | None = No
 def load_runs(runs_dir="results/runs") -> list[dict]:
     """All records from results/runs/<series>_m<k>_r<n>.jsonl, with repeat, run_id and series set.
 
-    series is the file-name prefix: the backend alone for pilot-style files ("api"),
-    or backend-model for multi-model runs ("api-gpt-6-luna")."""
+    series is the file-name prefix: the model for API runs with --models ("gpt-6-luna"),
+    the backend alone for the pilot and other backends ("api", "mock", "rules")."""
     recs = []
     for p in sorted(Path(runs_dir).glob("*_m*_r*.jsonl")):
         rep = int(p.stem.rsplit("_r", 1)[1])
@@ -228,8 +228,24 @@ def _pm(m, s, d):
     return fmt.format(m) if s is None or s == 0 or np.isnan(s) else f"{fmt.format(m)} ± {fmt.format(s)}"
 
 
-def write_tables(df: pd.DataFrame, out_dir="results/tables") -> dict:
-    """Save by-mode and by-group tables as CSV and markdown. Returns the frames."""
+def select_model(records: list[dict], model: str) -> list[dict]:
+    """The API records of one model: 'gpt-6-luna' also matches dated ids such as 'gpt-6-luna-2026-10-01'.
+
+    Matches on the model stored in each record, so the 30-bus pilot's "api" files count as gpt-5-nano."""
+    want = short_name(model)
+    return [r for r in records if (r.get("backend") or "api") == "api" and short_name(r.get("model")) == want]
+
+
+def model_dir(results_root, model: str) -> Path:
+    """Results folder of one model: <results>/<model>, e.g. results/case118/gpt-6-luna."""
+    return Path(results_root) / model_slug(short_name(model))
+
+
+def write_tables(df: pd.DataFrame, out_dir="results/tables", prefix: str = "") -> dict:
+    """Save by-mode and by-group tables as CSV and markdown. Returns the frames.
+
+    prefix goes in front of every file name (e.g. "gpt-6-luna_" -> gpt-6-luna_by_mode.md); with a
+    prefix the cost table is named "cost" instead of "cost_by_model"."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     by_mode = aggregate(df, ["backend", "model", "mode"])
@@ -237,10 +253,10 @@ def write_tables(df: pd.DataFrame, out_dir="results/tables") -> dict:
     by_group = aggregate(df, ["backend", "model", "mode", "group"] if several else ["backend", "mode", "group"])
     frames = [("by_mode", by_mode), ("by_group", by_group)]
     if "cost_usd" in df:
-        frames.append(("cost_by_model", cost_table(df)))
+        frames.append(("cost" if prefix else "cost_by_model", cost_table(df)))
     for name, t in frames:
-        t.to_csv(out / f"{name}.csv", index=False, encoding="utf-8")
-        (out / f"{name}.md").write_text(to_markdown(t), encoding="utf-8")
+        t.to_csv(out / f"{prefix}{name}.csv", index=False, encoding="utf-8")
+        (out / f"{prefix}{name}.md").write_text(to_markdown(t), encoding="utf-8")
     return dict(frames)
 
 

@@ -15,10 +15,12 @@ Usage examples:
 system-prompt version (v1 for the 30-bus pilot by default, v2 otherwise).
 
 Output: results/runs/<series>_m<k>_r<n>.jsonl (records) and
-results/raw/<series>_m<k>_r<n>.jsonl (every LLM call). <series> is the backend
-alone (e.g. "api", the pilot's naming) when no --models is given, and
-backend-model (e.g. "api-gpt-6-luna", "ollama-gpt-oss-20b") when it is, so
-runs of different models never share a file. Resume-safe: ids already in the
+results/raw/<series>_m<k>_r<n>.jsonl (every LLM call). <series> is the model
+name for API runs with --models (e.g. "gpt-6-luna_m2_r1.jsonl"), so every
+file starts with its model and models never share a file. Without --models it
+is the backend alone ("api", the pilot's naming); other backends are "mock",
+"rules" and "ollama-<model>". The study's models are in src/pricing.py
+(STUDY_MODELS); run them one at a time, then evaluate_runs.py --model <name>. Resume-safe: ids already in the
 output file are skipped. Before any real backend runs, a mock sanity pass (in
 memory) must score 100% in Modes 2-4, or the run stops.
 
@@ -47,7 +49,7 @@ from src.dcopf import solve_dcopf
 from src.evaluate import mock_answers, read_jsonl, score_record
 from src.baseline import RuleLLM
 from src.llm import CallLogger, MockLLM, make_llm
-from src.pricing import cost_usd, model_slug, price
+from src.pricing import STUDY_MODELS, cost_usd, model_slug, price, short_name
 from src.network import load_case
 
 
@@ -94,8 +96,11 @@ def mock_sanity(net, base, requests, truth, modes=(2, 3, 4)) -> dict:
 
 
 def series_name(backend: str, model: str | None) -> str:
-    """Run-id prefix: 'api' (no model given, pilot naming) or 'api-gpt-6-luna'."""
-    return backend if not model else f"{backend}-{model_slug(model)}"
+    """Run-id prefix: the model for API runs ('gpt-6-luna'), the backend alone without a model
+    ('api', pilot naming), or backend-model for local models ('ollama-gpt-oss-20b')."""
+    if not model:
+        return backend
+    return model_slug(model) if backend == "api" else f"{backend}-{model_slug(model)}"
 
 
 def record_cost(rec: dict) -> float | None:
@@ -164,6 +169,10 @@ def main():
         raise SystemExit("mock sanity is below 100%: fix the pipeline or the ground truth before a real run")
 
     models = [x.strip() for x in a.models.split(",") if x.strip()] if a.models else [None]
+    if a.backend == "api":
+        for x in models:
+            if x and short_name(x) not in STUDY_MODELS:
+                print(f"note: {x} is not one of the study models {', '.join(STUDY_MODELS)} (src/pricing.py)")
     if a.backend == "api" and a.max_spend is not None:
         unpriced = [x for x in models if x and price(x) is None]
         if unpriced:

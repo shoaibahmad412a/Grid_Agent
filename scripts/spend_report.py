@@ -2,7 +2,8 @@
 
 Reads every raw call log (results/raw/ and results/case*/raw/), prices each
 call with src/pricing.py, and prints tokens and dollars per grid and model,
-plus the total against a budget. Mock and local (ollama) calls cost $0.
+plus the total against a budget. Mock and rules-baseline calls are left out; local (ollama) calls
+cost $0.
 Compare with your OpenAI usage dashboard: the logs only see calls made by
 this code.
 
@@ -15,7 +16,7 @@ from collections import defaultdict
 import _common  # noqa: F401
 from _common import ROOT
 
-from src.pricing import cost_usd, short_name
+from src.pricing import backend_of, cost_usd, short_name
 
 
 def collect(results_root=ROOT / "results", since: str | None = None) -> dict:
@@ -25,8 +26,8 @@ def collect(results_root=ROOT / "results", since: str | None = None) -> dict:
     dirs = [("case30", results_root / "raw")] + [(p.parent.name, p) for p in sorted(results_root.glob("case*/raw"))]
     for grid, d in dirs:
         for path in sorted(d.glob("*_m*_r*.jsonl")):
-            backend = path.stem.rsplit("_m", 1)[0].split("-", 1)[0]
-            if backend == "mock":
+            backend = backend_of(path.stem.rsplit("_m", 1)[0])
+            if backend in ("mock", "rules"):
                 continue
             with open(path, encoding="utf-8") as f:
                 for line in f:

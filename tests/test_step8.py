@@ -116,9 +116,9 @@ def _run(monkeypatch, tmp_path, bench, extra, error=None):
 def test_each_model_gets_its_own_files_and_costs(monkeypatch, tmp_path, bench118, capsys):
     _run(monkeypatch, tmp_path, bench118, ["--models", "gpt-5-nano,gpt-6-luna"])
     runs = tmp_path / "out" / "runs"
-    assert sorted(p.name for p in runs.iterdir()) == ["api-gpt-5-nano_m2_r1.jsonl", "api-gpt-6-luna_m2_r1.jsonl"]
+    assert sorted(p.name for p in runs.iterdir()) == ["gpt-5-nano_m2_r1.jsonl", "gpt-6-luna_m2_r1.jsonl"]
     assert sorted(p.name for p in (tmp_path / "out" / "raw").iterdir()) == sorted(p.name for p in runs.iterdir())
-    rec = read_jsonl(runs / "api-gpt-6-luna_m2_r1.jsonl")[0]
+    rec = read_jsonl(runs / "gpt-6-luna_m2_r1.jsonl")[0]
     assert rec["model"] == "gpt-6-luna" and rec["tokens_cached"] == 2000
     assert rec["cost_usd"] == pytest.approx(cost_usd("gpt-6-luna", 4000, 300, 2000))
     assert "this run spent $" in capsys.readouterr().out
@@ -127,7 +127,7 @@ def test_each_model_gets_its_own_files_and_costs(monkeypatch, tmp_path, bench118
 def test_max_spend_stops_the_run(monkeypatch, tmp_path, bench118, capsys):
     one = cost_usd("gpt-6.1-terra", 4000, 300, 2000)
     _run(monkeypatch, tmp_path, bench118, ["--models", "gpt-6.1-terra", "--max-spend", str(one * 2.5)])
-    recs = read_jsonl(tmp_path / "out" / "runs" / "api-gpt-6.1-terra_m2_r1.jsonl")
+    recs = read_jsonl(tmp_path / "out" / "runs" / "gpt-6.1-terra_m2_r1.jsonl")
     assert len(recs) == 3                       # stops before the 4th request
     assert "stopped: spent" in capsys.readouterr().out
 
@@ -140,7 +140,7 @@ def test_max_spend_needs_a_price(monkeypatch, tmp_path, bench118):
 def test_client_error_stops_without_recording(monkeypatch, tmp_path, bench118):
     with pytest.raises(SystemExit, match="refused the call"):
         _run(monkeypatch, tmp_path, bench118, ["--models", "gpt-6-luna"], error="HTTP 404: model not found")
-    path = tmp_path / "out" / "runs" / "api-gpt-6-luna_m2_r1.jsonl"
+    path = tmp_path / "out" / "runs" / "gpt-6-luna_m2_r1.jsonl"
     assert not path.exists() or read_jsonl(path) == []
 
 
@@ -155,11 +155,11 @@ def test_tables_and_figures_per_model(monkeypatch, tmp_path, bench118):
     _, tp, truth = bench118
     net = load_case(str(CASE118))
     recs = load_runs(tmp_path / "out" / "runs")
-    assert {r["series"] for r in recs} == {"api-gpt-5-nano", "api-gpt-6-luna"}
+    assert {r["series"] for r in recs} == {"gpt-5-nano", "gpt-6-luna"}
     df = score_all(recs, truth, net)
     ct = cost_table(df).set_index("series")
-    assert ct.loc["api-gpt-6-luna", "decisions"] == 5
-    assert ct.loc["api-gpt-6-luna", "cost_usd"] == pytest.approx(5 * cost_usd("gpt-6-luna", 4000, 300, 2000), abs=1e-6)
+    assert ct.loc["gpt-6-luna", "decisions"] == 5
+    assert ct.loc["gpt-6-luna", "cost_usd"] == pytest.approx(5 * cost_usd("gpt-6-luna", 4000, 300, 2000), abs=1e-6)
 
     import make_figures as mf
     monkeypatch.setattr(mf, "FIG", tmp_path / "fig")
@@ -168,7 +168,7 @@ def test_tables_and_figures_per_model(monkeypatch, tmp_path, bench118):
     monkeypatch.setattr("sys.argv", ["x", "--truth", str(tp), "--runs", str(tmp_path / "out" / "runs")])
     mf.main()
     names = {p.name for p in (tmp_path / "fig").iterdir()}
-    assert {"a_feasibility_accuracy_api-gpt-6-luna.png", "d_model_comparison.png", "d_model_comparison.csv"} <= names
+    assert {"a_feasibility_accuracy_gpt-6-luna.png", "d_model_comparison.png", "d_model_comparison.csv"} <= names
 
 
 def test_rebuild_detects_prompt_version():

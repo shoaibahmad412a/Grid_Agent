@@ -172,7 +172,7 @@ Step 9 adds an AC power-flow check of every dispatch (`scripts/ac_check.py`) and
 | `results/tables/`, `results/figures/` | Results tables and figures |
 | `results/failures.csv` | Every failed decision |
 | `results/Grid_LLM_Agent_Report.docx`, `.pdf` | Full technical report (Word and PDF) |
-| `tests/` | 157 automated tests, all passing |
+| `tests/` | 165 automated tests, all passing |
 | `data/case118/`, `results/case118/` | IEEE 118-bus extension (Step 7): see [CASE118.md](CASE118.md) |
 | `src/acpf.py`, `src/baseline.py`, `results/tables/step9/` | AC check and rule-based baseline (Step 9) |
 

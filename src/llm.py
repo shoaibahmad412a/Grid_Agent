@@ -4,6 +4,11 @@ meta = {model, latency_s, tokens_in, tokens_out, error, energy_kwh, energy_note}
 Backends: MockLLM (ground-truth replies, pipeline tests only), ScriptedLLM
 (fixed reply list, tests), OllamaLLM (local), APILLM (OpenAI, default model
 gpt-5-nano). Keys come from .env and never appear in meta, logs or output.
+
+APILLM is not tied to one model: run_all.py --models picks it. The study's
+three models (src/pricing.py STUDY_MODELS) are gpt-5-nano, gpt-6-luna and
+gpt-6.1-terra; one key in .env serves all of them. All three are reasoning
+models, so temperature 0 and the seed are not sent (openai_sampling).
 """
 from __future__ import annotations
 

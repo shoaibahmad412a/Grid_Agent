@@ -5,10 +5,16 @@ b. heatmap request group x mode, cell = success rate
 c. energy and latency per decision by mode, with the DC-OPF solve for scale
 d. (several models only) success rate by mode for every model, and $ per decision
 
-Figures a and b are drawn once per series: the backend for pilot-style runs
-("api"), or backend-model for multi-model runs ("api-gpt-6-luna").
+Figures a and b are drawn once per series: the model for API runs with
+--models ("gpt-6-luna"), or the backend for the pilot and the others ("api",
+"mock", "rules").
 
-Usage: python scripts/make_figures.py [--truth PATH] [--requests PATH]
+--model draws one model only, into that model's folder, every file starting
+with the model name: --case 118 --model gpt-6-luna -> results/case118/gpt-6-luna/
+gpt-6-luna_a_feasibility_accuracy_gpt-6-luna.png, ... (run evaluate_runs.py
+--model first for the energy figure).
+
+Usage: python scripts/make_figures.py [--truth PATH] [--runs DIR] [--model NAME]
 """
 import argparse
 import json
@@ -21,14 +27,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.evaluate import GROUPS, aggregate, load_runs, read_jsonl, score_all
+from src.evaluate import GROUPS, aggregate, load_runs, model_dir, read_jsonl, score_all, select_model
 from src.network import load_case
+from src.pricing import model_slug, series_label, short_name
 
 # Reference palette (dataviz skill), light mode
 BLUE, ORANGE = "#2a78d6", "#eb6834"
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 SEQ = matplotlib.colors.LinearSegmentedColormap.from_list("seq", ["#eef4fc", "#2a78d6", "#0d3b73"])
 FIG = RESULTS / "figures"
+PREFIX = ""          # file-name prefix, e.g. "gpt-6-luna_" with --model
 
 
 def _style(ax, title, ylabel):
@@ -65,10 +73,10 @@ def fig_a(by_mode, backend):
     ax.text(0.99, -0.16, "M1 has no edits, so no edit accuracy. Error bars: std over repeats.",
             transform=ax.transAxes, ha="right", fontsize=7, color=INK2)
     fig.tight_layout()
-    fig.savefig(FIG / f"a_feasibility_accuracy_{backend}.png")
+    fig.savefig(FIG / f"{PREFIX}a_feasibility_accuracy_{backend}.png")
     plt.close(fig)
     t[["series", "mode", "feasibility_pct_mean", "feasibility_pct_std", "edit_accuracy_mean",
-       "edit_accuracy_std"]].to_csv(FIG / f"a_feasibility_accuracy_{backend}.csv", index=False)
+       "edit_accuracy_std"]].to_csv(FIG / f"{PREFIX}a_feasibility_accuracy_{backend}.csv", index=False)
 
 
 def fig_b(df, backend):
@@ -98,10 +106,10 @@ def fig_b(df, backend):
     cb.outline.set_visible(False)
     cb.set_label("% success", color=INK2)
     fig.tight_layout()
-    fig.savefig(FIG / f"b_group_mode_heatmap_{backend}.png")
+    fig.savefig(FIG / f"{PREFIX}b_group_mode_heatmap_{backend}.png")
     plt.close(fig)
     import pandas as pd
-    pd.DataFrame(grid, index=GROUPS, columns=[f"M{m}" for m in modes]).to_csv(FIG / f"b_group_mode_heatmap_{backend}.csv")
+    pd.DataFrame(grid, index=GROUPS, columns=[f"M{m}" for m in modes]).to_csv(FIG / f"{PREFIX}b_group_mode_heatmap_{backend}.csv")
 
 
 def fig_c(by_mode, opf_energy):
@@ -128,11 +136,11 @@ def fig_c(by_mode, opf_energy):
     axes[0].text(0, -0.28, "API calls: energy not measurable (remote). DC-OPF in gray for scale.",
                  transform=axes[0].transAxes, fontsize=7, color=INK2)
     fig.tight_layout()
-    fig.savefig(FIG / "c_energy_latency.png")
+    fig.savefig(FIG / f"{PREFIX}c_energy_latency.png")
     plt.close(fig)
     import pandas as pd
     pd.DataFrame({"label": [l.replace("\n", " ") for l in labels], "energy_kwh": en, "latency_s": lat}) \
-        .to_csv(FIG / "c_energy_latency.csv", index=False)
+        .to_csv(FIG / f"{PREFIX}c_energy_latency.csv", index=False)
 
 
 # categorical slots (dataviz reference palette), fixed order
@@ -151,7 +159,7 @@ def fig_d(by_mode, df):
     for k, s in enumerate(series):
         t = by_mode[by_mode["series"] == s].set_index("mode").reindex(modes)
         vals, err = t["success_pct_mean"].to_numpy(float), t["success_pct_std"].to_numpy(float)
-        ax.bar(x + (k - (len(series) - 1) / 2) * w, vals, w * 0.92, yerr=err, color=SLOTS[k], label=s,
+        ax.bar(x + (k - (len(series) - 1) / 2) * w, vals, w * 0.92, yerr=err, color=SLOTS[k], label=series_label(s),
                error_kw={"ecolor": INK2, "elinewidth": 1, "capsize": 2})
     ax.set_xticks(x, [f"M{m}" for m in modes])
     ax.set_ylim(0, 112)
@@ -165,25 +173,36 @@ def fig_d(by_mode, df):
     for i, vi in enumerate(v):
         ax.text(i, (vi if ok[i] else 0) * 1.02, f"${vi:.4f}" if ok[i] else "n/a", ha="center", va="bottom",
                 fontsize=7, color=INK2)
-    ax.set_xticks(range(len(series)), [s.split("-", 1)[-1] for s in series], fontsize=7, rotation=20)
+    ax.set_xticks(range(len(series)), [series_label(s) for s in series], fontsize=7, rotation=20)
     _style(ax, "Cost per decision", "US$")
     fig.tight_layout()
-    fig.savefig(FIG / "d_model_comparison.png")
+    fig.savefig(FIG / f"{PREFIX}d_model_comparison.png")
     plt.close(fig)
     out = by_mode[["series", "mode", "success_pct_mean", "success_pct_std"]].copy()
     out["cost_usd_per_decision"] = out["series"].map(cost)
-    out.to_csv(FIG / "d_model_comparison.csv", index=False)
+    out.to_csv(FIG / f"{PREFIX}d_model_comparison.csv", index=False)
 
 
 def main():
+    global FIG, PREFIX
     ap = argparse.ArgumentParser()
     add_case_arg(ap)
     ap.add_argument("--truth", default=str(TRUTH))
     ap.add_argument("--runs", default=str(RESULTS / "runs"))
+    ap.add_argument("--model", default=None, help="draw one model only, into its own folder, e.g. gpt-6-luna")
     a = ap.parse_args()
+    records = load_runs(a.runs)
+    e_path = RESULTS / "tables" / "opf_energy.json"
+    if a.model:
+        records = select_model(records, a.model)
+        if not records:
+            raise SystemExit(f"no runs of {a.model} in {a.runs}")
+        FIG, PREFIX = model_dir(RESULTS, a.model), model_slug(short_name(a.model)) + "_"
+        if (FIG / f"{PREFIX}opf_energy.json").exists():
+            e_path = FIG / f"{PREFIX}opf_energy.json"
     FIG.mkdir(parents=True, exist_ok=True)
     net = load_case(str(CASE))
-    df = score_all(load_runs(a.runs), read_jsonl(a.truth), net)
+    df = score_all(records, read_jsonl(a.truth), net)
     if df.empty:
         raise SystemExit("no scored runs found in " + a.runs)
     by_mode = aggregate(df, ["series", "mode"])
@@ -192,7 +211,6 @@ def main():
         fig_b(df, b)
     if df["series"].nunique() > 1:
         fig_d(by_mode, df)
-    e_path = RESULTS / "tables" / "opf_energy.json"
     opf_energy = json.loads(e_path.read_text()) if e_path.exists() else {}
     fig_c(by_mode, opf_energy)
     print(f"figures saved in {FIG}")
