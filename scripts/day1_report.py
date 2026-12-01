@@ -17,7 +17,7 @@ def build_report() -> str:
     r = solve_dcopf(net)
     L = []
     w = L.append
-    w("DAY 1 REPORT: pglib_opf_case30_ieee, DC model")
+    w(f"DAY 1 REPORT: {CASE.stem}, DC model")
     w("=" * 60)
     w(f"baseMVA: {net.baseMVA:g}   reference bus: {net.ref_bus}")
     w(f"buses: {net.n_bus}   generators: {net.n_gen}   branches: {net.n_branch} "
@@ -73,6 +73,6 @@ def build_report() -> str:
 if __name__ == "__main__":
     text = build_report()
     print(text)
-    (RESULTS).mkdir(exist_ok=True)
+    RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "day1_report.txt").write_text(text, encoding="utf-8")
     print(f"saved {RESULTS / 'day1_report.txt'}")

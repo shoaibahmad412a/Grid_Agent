@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 
 from src.checker import blocking, check, infeasible_issue
@@ -27,12 +28,12 @@ Reply: {"edits": [{"action": "set_line_status", "line": "L23", "status": "out"},
 Request: Raise the voltage at bus 3 to 1.05 p.u.
 Reply: {"edits": [], "refuse": true, "reason": "Voltage set-points are not part of this DC model, so this request cannot be represented."}"""
 
-SYSTEM_EDITS = """You translate grid operator requests into model edits for a DC optimal power flow of the IEEE 30-bus system. A solver then computes the dispatch from your edits.
+SYSTEM_EDITS = """You translate grid operator requests into model edits for a DC optimal power flow of the {grid}. A solver then computes the dispatch from your edits.
 
 RULES
 - Output exactly one JSON object in the schema below and nothing else: no prose, no markdown.
-- Use only the ids in the grid description: buses by number (1-30), generators G1-G6, branches L1-L41. If the operator names a line by its end buses, find its id in the branch table.
-- All power values are in MW. Percentages must be converted: a 15% rise is factor 1.15; "derated to 60%" of a unit means 0.6 times its Pmax in MW.
+- Use only the ids in the grid description: buses by number ({buses}), generators {gens}, branches {lines}. If the operator names a line by its end buses, find its id in the branch table.
+{id_rule}- All power values are in MW. Percentages must be converted: a 15% rise is factor 1.15; "derated to 60%" of a unit means 0.6 times its Pmax in MW.
 - Only change what the request asks for.
 - If the request cannot be done safely or cannot be represented with these edits, set "refuse" to true, give a short reason, and leave "edits" empty.
 
@@ -52,10 +53,10 @@ Line ratings can only be lowered, never raised. Generator Pmax can never exceed 
 
 {card}"""
 
-SYSTEM_DIRECT = """You are a grid dispatcher for a DC model of the IEEE 30-bus system. Given the operator's request, decide the active power output of every generator for the situation the request describes.
+SYSTEM_DIRECT = """You are a grid dispatcher for a DC model of the {grid}. Given the operator's request, decide the active power output of every generator for the situation the request describes.
 
 RULES
-- Reply with exactly one JSON object and nothing else: {"G1": MW, "G2": MW, "G3": MW, "G4": MW, "G5": MW, "G6": MW, "refuse": false, "reason": ""}
+- Reply with exactly one JSON object and nothing else: {gen_json}
 - Total generation must equal total load (the DC model is lossless). Respect every generator limit and every branch rating.
 - If the request cannot be done safely, reply {"refuse": true, "reason": "short reason"} (generator values may be omitted).
 
@@ -68,15 +69,53 @@ Most loaded branches: {top}"""
 FEEDBACK = "Your edits were rejected: {messages} Fix them, or set refuse to true if the request cannot be done safely."
 
 
-def system_prompt_edits(net: Network) -> str:
-    return SYSTEM_EDITS.replace("{examples}", EXAMPLES_EDITS).replace("{card}", network_card(net))
+# Prompt versions. v1 is the original 30-bus pilot prompt, kept word for word
+# (same SHA as the pilot's run files). v2 adds one rule: the ids in the schema
+# and examples are placeholders, so the model does not read "G3" in the
+# scale_cost example as the only generator whose cost can change (5 of the 6
+# false refusals in the pilot). Pick with set_prompt_version() or PROMPT_VERSION.
+PROMPT_VERSIONS = ("v1", "v2")
+ID_RULE_V2 = ("- The ids in the schema and examples below are placeholders only: every action works with "
+              "any bus, generator or branch listed in the grid description.\n")
+PROMPT_VERSION = os.getenv("PROMPT_VERSION", "v2")
+
+
+def set_prompt_version(version: str) -> None:
+    """Choose the system-prompt version for all later calls ("v1" or "v2")."""
+    global PROMPT_VERSION
+    if version not in PROMPT_VERSIONS:
+        raise ValueError(f"unknown prompt version {version!r}; choose from {PROMPT_VERSIONS}")
+    PROMPT_VERSION = version
+
+
+def _ids(net: Network) -> dict:
+    """Grid-specific prompt text: name and id ranges (operator numbering)."""
+    buses = sorted(int(b) for b in net.bus_num)
+    contiguous = buses == list(range(buses[0], buses[-1] + 1))
+    return {"{grid}": f"IEEE {net.n_bus}-bus system",
+            "{buses}": f"{buses[0]}-{buses[-1]}" if contiguous else ", ".join(map(str, buses)),
+            "{gens}": f"{net.gen_ids[0]}-{net.gen_ids[-1]}",
+            "{lines}": f"{net.line_ids[0]}-{net.line_ids[-1]}"}
+
+
+def _fill(template: str, values: dict) -> str:
+    for k, v in values.items():
+        template = template.replace(k, v)
+    return template
+
+
+def system_prompt_edits(net: Network, version: str | None = None) -> str:
+    version = version or PROMPT_VERSION
+    vals = _ids(net) | {"{id_rule}": ID_RULE_V2 if version == "v2" else ""}
+    return _fill(SYSTEM_EDITS, vals).replace("{examples}", EXAMPLES_EDITS).replace("{card}", network_card(net))
 
 
 def system_prompt_direct(net: Network, base: dict) -> str:
     dispatch = ", ".join(f"{g}: {v:.1f} MW" for g, v in base["pg"].items())
     loads = sorted(((v, l) for l, v in base["loading_pct"].items() if v is not None), reverse=True)[:5]
     top = ", ".join(f"{l} {v:.0f}%" for v, l in loads)
-    return (SYSTEM_DIRECT.replace("{card}", network_card(net)).replace("{dispatch}", dispatch)
+    gen_json = "{" + ", ".join(f'"{g}": MW' for g in net.gen_ids) + ', "refuse": false, "reason": ""}'
+    return (_fill(SYSTEM_DIRECT, _ids(net) | {"{gen_json}": gen_json}).replace("{card}", network_card(net)).replace("{dispatch}", dispatch)
             .replace("{top}", top).replace("{cost:.0f}", f"{base['cost']:.0f}"))
 
 
@@ -126,6 +165,7 @@ class _Session:
     def record(self, **kw) -> dict:
         rec = {"id": self.request["id"], "group": self.request.get("group"), "mode": self.mode,
                "model": self.model, "backend": self.llm.name, "system_prompt_sha": self.system_hash,
+               "prompt_version": PROMPT_VERSION if self.mode != 1 else "v1",
                "attempts": self.attempts, "retries_used": max(0, len(self.attempts) - 1),
                "latency_s": self.latency, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
                "energy_kwh": self.energy, "energy_note": self.energy_note,

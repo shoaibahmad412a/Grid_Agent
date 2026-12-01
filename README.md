@@ -156,7 +156,11 @@ Without a checker (M2), the model refused requests whose problem is **visible in
 4. Scale up to larger PGLib grids (118 and 300 buses) and more requests.
 5. Try a learned OPF solver behind the same checker and verifier.
 
-## 9. Repository guide
+## 9. Extension: IEEE 118-bus (in progress)
+
+The code now also runs on the IEEE 118-bus grid (`--case 118` on every script), as the first step towards a larger study with several models. The 30-bus pilot above is unchanged: it is the default (`--case 30`), uses the original prompt, and its code is tagged `v1-case30-pilot`. See [CASE118.md](CASE118.md).
+
+## 10. Repository guide
 
 | Folder | Contents |
 |---|---|
@@ -166,7 +170,8 @@ Without a checker (M2), the model refused requests whose problem is **visible in
 | `results/tables/`, `results/figures/` | Results tables and figures |
 | `results/failures.csv` | Every failed decision |
 | `results/Grid_LLM_Agent_Report.docx`, `.pdf` | Full technical report (Word and PDF) |
-| `tests/` | 101 automated tests, all passing |
+| `tests/` | 114 automated tests, all passing |
+| `data/case118/`, `results/case118/` | IEEE 118-bus extension (Step 7): see [CASE118.md](CASE118.md) |
 
 ---
 *The code and this summary were prepared with the help of Claude Code (AI), working from the project's code and logged results. The study design and the benchmark requests are by Shoaib Ahmad.*

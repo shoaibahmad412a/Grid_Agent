@@ -10,7 +10,7 @@ import argparse
 import json
 
 import _common  # noqa: F401
-from _common import CASE, REQUESTS, RESULTS, TRUTH
+from _common import CASE, REQUESTS, RESULTS, TRUTH, add_case_arg
 
 import matplotlib
 matplotlib.use("Agg")
@@ -133,6 +133,7 @@ def fig_c(by_mode, opf_energy):
 
 def main():
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--truth", default=str(TRUTH))
     ap.add_argument("--runs", default=str(RESULTS / "runs"))
     a = ap.parse_args()

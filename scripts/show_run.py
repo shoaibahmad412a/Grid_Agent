@@ -9,7 +9,7 @@ import argparse
 import json
 
 import _common  # noqa: F401
-from _common import CASE, RESULTS, TRUTH
+from _common import CASE, RESULTS, TRUTH, add_case_arg
 
 from src.evaluate import read_jsonl, score_record
 from src.network import load_case
@@ -25,6 +25,7 @@ def fmt(v):
 
 def main():
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("run_id", help="e.g. api_m2_r1")
     ap.add_argument("--truth", default=str(TRUTH))
     a = ap.parse_args()

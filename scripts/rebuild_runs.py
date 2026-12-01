@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import _common  # noqa: F401
-from _common import CASE, REQUESTS, RESULTS, TRUTH
+from _common import CASE, REQUESTS, RESULTS, TRUTH, add_case_arg
 
 import pandas as pd
 
@@ -101,6 +101,7 @@ def check(recs, truth, scored_csv) -> int:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--raw", default=str(RESULTS / "raw"))
     ap.add_argument("--out", default=str(RESULTS / "runs"))
     ap.add_argument("--check", default=None, help="scored.csv to compare with")
