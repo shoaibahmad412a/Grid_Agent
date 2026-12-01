@@ -85,5 +85,48 @@ python scripts/make_figures.py --case 118
 python scripts/export_failures.py --case 118
 ```
 
-The next step is running several models. It needs a model name in the run ids,
-so that runs from different models don't overwrite each other.
+## Step 8: several models
+
+- `run_all.py --models a,b,c` runs the models one after the other. Each model
+  gets its own files, `results/.../runs/api-gpt-6-luna_m2_r1.jsonl` and the
+  matching raw log, so models never overwrite each other. Without `--models`,
+  the pilot naming (`api_m2_r1`) and the model in `.env` are used as before.
+- The open-weight model runs locally with Ollama at no API cost:
+  `--backend ollama --models gpt-oss:20b`, giving the series
+  `ollama-gpt-oss-20b`. Its energy is measured with CodeCarbon.
+- **Money:**
+  - Every record stores `cost_usd`, worked out from its tokens and
+    `src/pricing.py`, including OpenAI's cheaper cached-input tokens.
+  - The run prints the money spent as it goes.
+  - `--max-spend 1.00` stops before the next request once that much has been
+    spent. Running the same command again continues where it stopped.
+  - A client error from the API (unknown model, bad key, no credit) stops the
+    run at once, and that request is not recorded.
+  - `python scripts/spend_report.py --since 2026-12-01 --budget 4` totals what
+    the logged calls have cost.
+- **Tables:**
+  - `evaluate_runs.py` adds `tables/cost_by_model.csv/.md` (tokens and $ per
+    model).
+  - `by_group` gets a model column once there is more than one model.
+- **Figures:** `make_figures.py` draws figures a and b per model, plus
+  `d_model_comparison.png`, which shows success by mode for every model next
+  to $ per decision.
+- `LLM_API_EFFORT=low` is sent as `reasoning_effort`. If a model rejects it,
+  the run stops at the first request. Then clear `LLM_API_EFFORT` in `.env`
+  and run again.
+
+### Running the $4 plan
+
+```bash
+python scripts/list_models.py                                   # can the key use these models?
+# 1. trial: 2 requests per model, then check the real cost
+python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna,gpt-6.1-terra --ids R01,R51 --max-spend 0.10
+python scripts/spend_report.py --since 2026-12-01
+# 2. main 118-bus run, cheapest model first
+python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna,gpt-6.1-terra --all --repeats 3 --max-spend 3.00
+# 3. 30-bus comparison with the pilot prompt
+python scripts/run_all.py --case 30 --modes all --backend api --models gpt-6-luna,gpt-6.1-terra --all --repeats 3 --max-spend 0.85
+# open-weight model, free (needs Ollama on this computer)
+python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all --repeats 3
+python scripts/evaluate_runs.py --case 118 && python scripts/make_figures.py --case 118
+```

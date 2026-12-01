@@ -20,6 +20,7 @@ from _common import CASE, REQUESTS, RESULTS, TRUTH, add_case_arg
 
 import pandas as pd
 
+from src.agent import ID_RULE_V2, set_prompt_version
 from src.dcopf import solve_dcopf
 from src.evaluate import read_jsonl, score_all
 from src.llm import LLM, _meta
@@ -39,7 +40,17 @@ class ReplayLLM(LLM):
         e = self.entries.pop(0)
         return e.get("raw_reply") or "", _meta(e.get("model") or self.model, e.get("latency_s") or 0.0,
                                                e.get("tokens_in"), e.get("tokens_out"), error=e.get("error"),
-                                               kwh=e.get("energy_kwh"), note=e.get("energy_note"))
+                                               kwh=e.get("energy_kwh"), note=e.get("energy_note"),
+                                               tcached=e.get("tokens_cached"))
+
+
+def logged_prompt_version(entries) -> str:
+    """v2 if the logged system prompt has the placeholder-id rule, else v1 (the pilot prompt)."""
+    for e in entries:
+        prompt = e.get("prompt") or []
+        if prompt and prompt[0].get("role") == "system":
+            return "v2" if ID_RULE_V2.strip() in prompt[0]["content"] else "v1"
+    return "v1"
 
 
 def rebuild(raw_dir: Path, out_dir: Path, requests: list[dict]) -> list[dict]:
@@ -49,10 +60,13 @@ def rebuild(raw_dir: Path, out_dir: Path, requests: list[dict]) -> list[dict]:
     all_recs = []
     for path in sorted(raw_dir.glob("*_m*_r*.jsonl")):
         m = re.fullmatch(r"(.+)_m(\d)_r(\d+)", path.stem)
-        backend, mode, rep = m.group(1), int(m.group(2)), int(m.group(3))
+        series, mode, rep = m.group(1), int(m.group(2)), int(m.group(3))
+        backend = series.split("-", 1)[0]          # "api-gpt-6-luna" -> "api"
         by_id = defaultdict(list)
-        for e in read_jsonl(path):
+        entries = read_jsonl(path)
+        for e in entries:
             by_id[e["request_id"]].append(e)
+        set_prompt_version(logged_prompt_version(entries))
         recs = []
         for req in requests:
             if req["id"] not in by_id:

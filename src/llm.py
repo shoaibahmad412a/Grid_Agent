@@ -76,9 +76,11 @@ def openai_sampling(model: str) -> bool:
     return not model.startswith(OPENAI_REASONING_PREFIXES)
 
 
-def _meta(model, latency=0.0, tin=None, tout=None, error=None, kwh=None, note=None) -> dict:
+def _meta(model, latency=0.0, tin=None, tout=None, error=None, kwh=None, note=None, tcached=None) -> dict:
+    """tokens_cached: input tokens served from the provider's prompt cache (part of tokens_in,
+    billed at the cached-input price); None when the backend does not report it."""
     return {"model": model, "latency_s": latency, "tokens_in": tin, "tokens_out": tout,
-            "error": error, "energy_kwh": kwh, "energy_note": note}
+            "tokens_cached": tcached, "error": error, "energy_kwh": kwh, "energy_note": note}
 
 
 class LLM:
@@ -207,9 +209,10 @@ class APILLM(LLM):
             u = d.get("usage", {})
             finish = choice.get("finish_reason")
             stop_err = None if finish in (None, "stop") else f"finish_reason {finish}"
+            cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
             return choice["message"].get("content") or "", _meta(
                 d.get("model", self.model), dt, u.get("prompt_tokens"), u.get("completion_tokens"),
-                error=stop_err, note=energy.REMOTE_NOTE)
+                error=stop_err, note=energy.REMOTE_NOTE, tcached=cached)
         except Exception as exc:
             return "", _meta(self.model, time.perf_counter() - t0,
                              error=self._scrub(f"{type(exc).__name__}: {exc}"), note=energy.REMOTE_NOTE)
@@ -218,14 +221,16 @@ class APILLM(LLM):
         return text.replace(self._key, "[REDACTED]") if self._key else text
 
 
-def make_llm(backend: str, answers: dict[str, str] | None = None) -> LLM:
-    """Build a backend by name: 'mock' (needs answers), 'ollama', 'api'."""
+def make_llm(backend: str, answers: dict[str, str] | None = None, model: str | None = None) -> LLM:
+    """Build a backend by name: 'mock' (needs answers), 'ollama', 'api'.
+
+    model overrides OLLAMA_MODEL / LLM_API_MODEL from .env (ignored for mock)."""
     if backend == "mock":
         return MockLLM(answers or {})
     if backend == "ollama":
-        return OllamaLLM()
+        return OllamaLLM(model=model)
     if backend == "api":
-        return APILLM()
+        return APILLM(model=model)
     raise ValueError(f"unknown backend {backend!r}")
 
 

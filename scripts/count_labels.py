@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluate import to_markdown
+from src.pricing import short_name
 
 # Reference palette (dataviz skill) categorical slots, fixed order
 SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
@@ -34,7 +35,10 @@ def main():
         raise SystemExit("failures.csv has no rows")
     df = pd.DataFrame(rows)
     df["my_label"] = df["my_label"].fillna("").str.strip().replace("", "UNLABELED")
-    df["series"] = df["backend"] + " M" + df["mode"].astype(str)
+    if df.groupby("backend")["model"].nunique().max() > 1:   # several models: name them
+        df["series"] = df["backend"] + " " + df["model"].map(short_name) + " M" + df["mode"].astype(str)
+    else:
+        df["series"] = df["backend"] + " M" + df["mode"].astype(str)
     table = df.pivot_table(index="my_label", columns="series", values="request_id", aggfunc="count", fill_value=0)
     table = table.loc[table.sum(axis=1).sort_values(ascending=False).index]
     (RESULTS / "tables").mkdir(parents=True, exist_ok=True)

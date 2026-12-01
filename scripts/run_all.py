@@ -6,14 +6,27 @@ Usage examples:
   python scripts/run_all.py --modes all --backend api --all --repeats 3
   python scripts/run_all.py --modes all --backend api --ids R17 --repeats 3 --redo
   python scripts/run_all.py --case 118 --modes all --backend api --all --repeats 3
+  python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna \
+      --all --repeats 3 --max-spend 1.00
+  python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all
 
 --case 118 reads data/case118/ and writes results/case118/. --prompt picks the
 system-prompt version (v1 for the 30-bus pilot by default, v2 otherwise).
 
-Output: results/runs/<backend>_m<k>_r<n>.jsonl (records) and
-results/raw/<backend>_m<k>_r<n>.jsonl (every LLM call). Resume-safe: ids
-already in the output file are skipped. Before any real backend runs, a mock
-sanity pass (in memory) must score 100% in Modes 2-4, or the run stops.
+Output: results/runs/<series>_m<k>_r<n>.jsonl (records) and
+results/raw/<series>_m<k>_r<n>.jsonl (every LLM call). <series> is the backend
+alone (e.g. "api", the pilot's naming) when no --models is given, and
+backend-model (e.g. "api-gpt-6-luna", "ollama-gpt-oss-20b") when it is, so
+runs of different models never share a file. Resume-safe: ids already in the
+output file are skipped. Before any real backend runs, a mock sanity pass (in
+memory) must score 100% in Modes 2-4, or the run stops.
+
+Money: every record's cost is computed from its token counts and
+src/pricing.py and printed as the run goes. --max-spend stops the run before
+the next request once this invocation has spent that many dollars. A client
+error from the API (HTTP 4xx: unknown model, bad key, no credit) stops the run
+at once and that request is not recorded. scripts/spend_report.py totals the
+spend over all logged calls.
 """
 import argparse
 import json
@@ -28,6 +41,7 @@ from src.agent import (PROMPT_VERSIONS, RUNNERS, run_mode1, run_mode4, set_promp
 from src.dcopf import solve_dcopf
 from src.evaluate import mock_answers, read_jsonl, score_record
 from src.llm import CallLogger, MockLLM, make_llm
+from src.pricing import cost_usd, model_slug, price
 from src.network import load_case
 
 
@@ -73,6 +87,23 @@ def mock_sanity(net, base, requests, truth, modes=(2, 3, 4)) -> dict:
     return out
 
 
+def series_name(backend: str, model: str | None) -> str:
+    """Run-id prefix: 'api' (no model given, pilot naming) or 'api-gpt-6-luna'."""
+    return backend if not model else f"{backend}-{model_slug(model)}"
+
+
+def record_cost(rec: dict) -> float | None:
+    """Dollar cost of one record from its token counts (0 for mock/ollama, None if no price)."""
+    return cost_usd(rec.get("model"), rec.get("tokens_in"), rec.get("tokens_out"),
+                    rec.get("tokens_cached"), backend=rec.get("backend") or "api")
+
+
+def is_client_error(rec: dict) -> bool:
+    """An API error that will not go away by retrying (bad model, key, credit)."""
+    err = rec.get("error") or ((rec.get("attempts") or [{}])[-1].get("error"))
+    return rec.get("outcome") == "LLM_ERROR" and str(err or "").startswith("HTTP 4")
+
+
 def main():
     ap = argparse.ArgumentParser()
     add_case_arg(ap)
@@ -87,6 +118,11 @@ def main():
     ap.add_argument("--redo", action="store_true",
                     help="delete the selected ids from existing run files first, so they run again "
                          "(old calls stay in results/raw)")
+    ap.add_argument("--models", "--model", dest="models", default=None,
+                    help="comma-separated model names, run one after the other (default: the model in .env, "
+                         "pilot file naming)")
+    ap.add_argument("--max-spend", type=float, default=None,
+                    help="stop before the next request once this run has spent this many dollars")
     ap.add_argument("--prompt", default=None, choices=PROMPT_VERSIONS,
                     help="system-prompt version for Modes 2-4: v1 = the original pilot prompt "
                          "(default for --case 30), v2 = v1 plus the placeholder-id rule (default otherwise)")
@@ -116,33 +152,53 @@ def main():
     if a.backend != "mock" and any(v < 100 for v in sanity.values()):
         raise SystemExit("mock sanity is below 100%: fix the pipeline or the ground truth before a real run")
 
+    models = [x.strip() for x in a.models.split(",") if x.strip()] if a.models else [None]
+    if a.backend == "api" and a.max_spend is not None:
+        unpriced = [x for x in models if x and price(x) is None]
+        if unpriced:
+            raise SystemExit(f"no price for {unpriced} in src/pricing.py, so --max-spend cannot be enforced")
+
     runs_dir, raw_dir = f"{a.out_dir}/runs", f"{a.out_dir}/raw"
-    jobs = [(m, rep) for rep in range(1, a.repeats + 1) for m in modes]
+    jobs = [(model, m, rep) for model in models for rep in range(1, a.repeats + 1) for m in modes]
     total = len(jobs) * len(requests)
-    done_calls, t_start = 0, time.time()
-    for m, rep in jobs:
-        run_id = f"{a.backend}_m{m}_r{rep}"
+    done_calls, spent, t_start = 0, 0.0, time.time()
+    for model, m, rep in jobs:
+        series = series_name(a.backend, model if a.backend != "mock" else None)
+        run_id = f"{series}_m{m}_r{rep}"
         out_path = f"{runs_dir}/{run_id}.jsonl"
         os.makedirs(runs_dir, exist_ok=True)
         if a.redo and os.path.exists(out_path):
             drop_records(out_path, {r["id"] for r in requests})
         done = {r["id"] for r in read_jsonl(out_path)} if os.path.exists(out_path) else set()
-        llm = make_llm(a.backend, mock_answers(net, truth, m) if a.backend == "mock" else None)
+        llm = make_llm(a.backend, mock_answers(net, truth, m) if a.backend == "mock" else None, model=model)
         logger = CallLogger(run_id, raw_dir)
         for req in requests:
             if req["id"] in done:
                 total -= 1
                 continue
+            if a.max_spend is not None and spent >= a.max_spend:
+                print(f"stopped: spent ${spent:.4f}, the --max-spend limit is ${a.max_spend:.2f}. "
+                      "Run the same command again later to continue where it stopped.")
+                return
             rec = run_one(m, req, net, llm, logger, base)
             rec.update(repeat=rep, run_id=run_id)
+            if is_client_error(rec):
+                err = rec.get("error") or rec["attempts"][-1].get("error")
+                raise SystemExit(f"stopped: the API refused the call for {req['id']}: {err}\n"
+                                 "Nothing was recorded for it. Check the model name (scripts/list_models.py), "
+                                 "the key and the credit balance.")
+            cost = record_cost(rec)
+            rec["cost_usd"] = cost
+            spent += cost or 0.0
             with open(out_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, default=str) + "\n")
             done_calls += 1
             el = time.time() - t_start
             eta = el / done_calls * (total - done_calls)
+            money = "" if a.backend == "mock" else f"  ${spent:.4f}"
             print(f"[{done_calls}/{total}] {run_id} {req['id']:<6} {rec['outcome']:<17} "
-                  f"retries={rec['retries_used']} {rec['latency_s']:.1f}s  ETA {eta / 60:.1f} min", flush=True)
-    print("done")
+                  f"retries={rec['retries_used']} {rec['latency_s']:.1f}s  ETA {eta / 60:.1f} min{money}", flush=True)
+    print("done" + ("" if a.backend == "mock" else f": this run spent ${spent:.4f}"))
 
 
 if __name__ == "__main__":
