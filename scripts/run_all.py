@@ -9,6 +9,7 @@ Usage examples:
   python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-nano,gpt-6-luna \
       --all --repeats 3 --max-spend 1.00
   python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all
+  python scripts/run_all.py --modes 2,3,4 --backend rules --all      # rule-based baseline (no LLM)
 
 --case 118 reads data/case118/ and writes results/case118/. --prompt picks the
 system-prompt version (v1 for the 30-bus pilot by default, v2 otherwise).
@@ -20,6 +21,10 @@ backend-model (e.g. "api-gpt-6-luna", "ollama-gpt-oss-20b") when it is, so
 runs of different models never share a file. Resume-safe: ids already in the
 output file are skipped. Before any real backend runs, a mock sanity pass (in
 memory) must score 100% in Modes 2-4, or the run stops.
+
+--backend rules is the rule-based baseline (src/baseline.py): a keyword and
+regex parser in place of the LLM, free and deterministic. It writes edits, so
+it has no Mode 1; Mode 1 is skipped for it.
 
 Money: every record's cost is computed from its token counts and
 src/pricing.py and printed as the run goes. --max-spend stops the run before
@@ -40,6 +45,7 @@ from src.agent import (PROMPT_VERSIONS, RUNNERS, run_mode1, run_mode4, set_promp
                        system_prompt_direct, system_prompt_edits)
 from src.dcopf import solve_dcopf
 from src.evaluate import mock_answers, read_jsonl, score_record
+from src.baseline import RuleLLM
 from src.llm import CallLogger, MockLLM, make_llm
 from src.pricing import cost_usd, model_slug, price
 from src.network import load_case
@@ -107,8 +113,8 @@ def is_client_error(rec: dict) -> bool:
 def main():
     ap = argparse.ArgumentParser()
     add_case_arg(ap)
-    ap.add_argument("--mode", "--modes", dest="mode", default="2", help="1, 2, 3, 4 or all")
-    ap.add_argument("--backend", default="mock", choices=["mock", "ollama", "api"])
+    ap.add_argument("--mode", "--modes", dest="mode", default="2", help="1, 2, 3, 4, a list such as 2,3,4, or all")
+    ap.add_argument("--backend", default="mock", choices=["mock", "ollama", "api", "rules"])
     ap.add_argument("--ids", default=None, help="comma-separated ids, e.g. R01,R02")
     ap.add_argument("--all", action="store_true", help="run every request")
     ap.add_argument("--repeats", type=int, default=1)
@@ -144,7 +150,12 @@ def main():
         missing = set(want) - {r["id"] for r in requests}
         if missing:
             raise SystemExit(f"unknown ids: {sorted(missing)}")
-    modes = [1, 2, 3, 4] if a.mode == "all" else [int(a.mode)]
+    modes = [1, 2, 3, 4] if a.mode == "all" else [int(x) for x in a.mode.split(",") if x.strip()]
+    if a.backend == "rules" and 1 in modes:
+        print("the rules baseline writes edits, not a dispatch: Mode 1 is skipped")
+        modes = [m for m in modes if m != 1]
+    if a.backend == "rules" and a.models:
+        ap.error("--models does not apply to --backend rules")
     check_no_leakage(net, base, requests, truth)
 
     sanity = mock_sanity(net, base, requests, truth)
@@ -163,14 +174,15 @@ def main():
     total = len(jobs) * len(requests)
     done_calls, spent, t_start = 0, 0.0, time.time()
     for model, m, rep in jobs:
-        series = series_name(a.backend, model if a.backend != "mock" else None)
+        series = series_name(a.backend, model if a.backend not in ("mock", "rules") else None)
         run_id = f"{series}_m{m}_r{rep}"
         out_path = f"{runs_dir}/{run_id}.jsonl"
         os.makedirs(runs_dir, exist_ok=True)
         if a.redo and os.path.exists(out_path):
             drop_records(out_path, {r["id"] for r in requests})
         done = {r["id"] for r in read_jsonl(out_path)} if os.path.exists(out_path) else set()
-        llm = make_llm(a.backend, mock_answers(net, truth, m) if a.backend == "mock" else None, model=model)
+        llm = RuleLLM(net) if a.backend == "rules" else \
+            make_llm(a.backend, mock_answers(net, truth, m) if a.backend == "mock" else None, model=model)
         logger = CallLogger(run_id, raw_dir)
         for req in requests:
             if req["id"] in done:
@@ -195,10 +207,10 @@ def main():
             done_calls += 1
             el = time.time() - t_start
             eta = el / done_calls * (total - done_calls)
-            money = "" if a.backend == "mock" else f"  ${spent:.4f}"
+            money = "" if a.backend in ("mock", "rules") else f"  ${spent:.4f}"
             print(f"[{done_calls}/{total}] {run_id} {req['id']:<6} {rec['outcome']:<17} "
                   f"retries={rec['retries_used']} {rec['latency_s']:.1f}s  ETA {eta / 60:.1f} min{money}", flush=True)
-    print("done" + ("" if a.backend == "mock" else f": this run spent ${spent:.4f}"))
+    print("done" + ("" if a.backend in ("mock", "rules") else f": this run spent ${spent:.4f}"))
 
 
 if __name__ == "__main__":
