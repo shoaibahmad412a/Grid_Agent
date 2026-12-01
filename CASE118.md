@@ -128,5 +128,95 @@ python scripts/run_all.py --case 118 --modes all --backend api --models gpt-5-na
 python scripts/run_all.py --case 30 --modes all --backend api --models gpt-6-luna,gpt-6.1-terra --all --repeats 3 --max-spend 0.85
 # open-weight model, free (needs Ollama on this computer)
 python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all --repeats 3
+# rule-based baseline (free, no LLM) and the AC check of every dispatch
+python scripts/run_all.py --case 118 --modes 2,3,4 --backend rules --all
 python scripts/evaluate_runs.py --case 118 && python scripts/make_figures.py --case 118
+python scripts/ac_check.py --case 118
 ```
+
+## Step 9: AC check and rule-based baseline
+
+### AC feasibility check
+
+- **What it does:** `src/acpf.py` runs a full AC power flow (pandapower,
+  Newton-Raphson) on each dispatch, using the true network after the
+  ground-truth edits.
+  - Every unit is fixed at its dispatched MW, except the slack unit, which
+    picks up the losses.
+  - The slack is the same unit as in the DC power flow.
+  - A changed load keeps its power factor.
+- **What it checks:**
+  - Branch loading in MVA (max of the two ends) against RATE_A.
+  - Bus voltage against the file's 0.94–1.06 p.u.
+  - The slack unit against its Pmin and Pmax.
+  - Generator Mvar limits are reported, but a plain power flow does not
+    enforce them, so they are not part of the verdict.
+- **The reference:** `scripts/ac_check.py` also checks the DC-OPF optimum of
+  every doable request.
+  - A DC optimum loads its binding lines to exactly 100 % in MW. In AC
+    (MVA, with losses) the same lines sit a few percent higher.
+  - So, besides strict AC feasibility, each dispatch is compared with that
+    reference.
+  - "As good as the reference" means all of these hold:
+    - the power flow converges;
+    - the worst loading is at most 1 point above the reference's;
+    - no more voltage violations than the reference;
+    - the slack unit stays within its limits whenever it does in the
+      reference.
+- **Output:** `ac_scored.csv` and `ac_by_mode.csv/.md`.
+  - Percentages are of all records on doable requests, so a refusal counts as
+    not feasible.
+  - The run takes about 12 s for the whole pilot.
+
+### Rule-based baseline
+
+- **What it is:** `src/baseline.py` is a keyword and regex parser (no LLM)
+  that writes the same edit JSON as the LLM.
+- **How it runs:** `--backend rules` plugs it in, so it goes through the same
+  checker, solver, verifier and grading.
+  - It cannot write a dispatch, so it has no Mode 1.
+  - When the checker rejects its edits (Modes 3–4), it refuses and passes the
+    checker's message on.
+  - Every run of it costs $0 and gives the same result.
+- **How it was written and tested:**
+  - Written from the edit schema and generic phrasing.
+  - Tested on generic phrases in `tests/test_step9.py`.
+  - Not tuned on benchmark results.
+- **Caveat:** the 30-bus requests had been read during earlier work. The clean
+  test is the 118-bus benchmark, whose text is written after the rules.
+
+### Pilot results (30-bus, gpt-5-nano, 3 repeats; rules 1 run)
+
+The pilot's own tables in `results/tables/` (the laptop originals) are left
+unchanged. The Step 9 tables are in `results/tables/step9/`, made by
+`evaluate_runs.py --out results/tables/step9 --no-energy` and
+`ac_check.py --out results/tables/step9`.
+
+| Series | Mode | DC success % | AC converged % | AC as good as reference % | Strictly AC-feasible % |
+|---|---|---|---|---|---|
+| gpt-5-nano | M1 (direct MW) | 38.3 | 97.1 | 61.8 | 4.9 |
+| gpt-5-nano | M2 | 91.7 | 99.0 | 99.0 | 2.9 |
+| gpt-5-nano | M3 | 95.8 | 96.1 | 96.1 | 2.0 |
+| gpt-5-nano | M4 | 98.3 | 99.0 | 99.0 | 2.9 |
+| rules | M2 | 80.0 | 100 | 91.2 | 2.9 |
+| rules | M3 | 90.0 | 100 | 91.2 | 2.9 |
+| rules | M4 | 90.0 | 100 | 91.2 | 2.9 |
+| DC-OPF optimum | – | – | 100 | 100 | 2.9 |
+
+What it shows:
+- **DC optima are not AC-feasible.** On this grid, the DC-OPF optimum itself
+  is strictly AC-feasible in only 1 of 34 doable requests. L1 (bus 1–2)
+  reaches about 114 % in MVA, and losses are about 19 MW. Any agent that
+  plans with a DC model has this ceiling, so the fair AC measure is
+  "as good as the reference".
+- **On that measure, the solver modes nearly reach the optimum.** M2–M4 score
+  96–99 %. M1, where the model writes the MW values itself, scores 62 %.
+- **The rules baseline is strong on the pilot.** It reaches 80 % in M2 and
+  90 % in M3–M4, against 92–98 % for gpt-5-nano.
+  - Its misses on doable requests are two phrasings: "75 % of its 271 MW
+    maximum" (it takes 271 MW) and "stay at 80 MW or more" (it misses the
+    minimum).
+  - In M2 it lacks the checker, so it refuses only 2 of 6 impossible requests
+    (33 %).
+  - The 30-bus requests are short and regular. The 118-bus benchmark, with
+    more varied wording, will show whether the gap to the LLM grows.

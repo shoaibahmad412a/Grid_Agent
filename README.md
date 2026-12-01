@@ -160,6 +160,8 @@ Without a checker (M2), the model refused requests whose problem is **visible in
 
 The code now also runs on the IEEE 118-bus grid (`--case 118` on every script), as the first step towards a larger study with several models. The 30-bus pilot above is unchanged: it is the default (`--case 30`), uses the original prompt, and its code is kept unchanged on the branch `archive/pilot-30bus-v1`. See [CASE118.md](CASE118.md).
 
+Step 9 adds an AC power-flow check of every dispatch (`scripts/ac_check.py`) and a rule-based baseline without an LLM (`--backend rules`). On the pilot, the DC-OPF optimum itself is strictly AC-feasible in only 1 of 34 doable requests: line L1 reaches about 114 % in MVA. Compared with that optimum, Modes 2–4 are as good in AC in 96–99 % of cases, and Mode 1 in 62 %. The rules baseline reaches 80–90 % DC success, against 92–98 % for gpt-5-nano. Details and tables are in [CASE118.md](CASE118.md#step-9-ac-check-and-rule-based-baseline) and `results/tables/step9/`.
+
 ## 10. Repository guide
 
 | Folder | Contents |
@@ -170,8 +172,9 @@ The code now also runs on the IEEE 118-bus grid (`--case 118` on every script), 
 | `results/tables/`, `results/figures/` | Results tables and figures |
 | `results/failures.csv` | Every failed decision |
 | `results/Grid_LLM_Agent_Report.docx`, `.pdf` | Full technical report (Word and PDF) |
-| `tests/` | 114 automated tests, all passing |
+| `tests/` | 157 automated tests, all passing |
 | `data/case118/`, `results/case118/` | IEEE 118-bus extension (Step 7): see [CASE118.md](CASE118.md) |
+| `src/acpf.py`, `src/baseline.py`, `results/tables/step9/` | AC check and rule-based baseline (Step 9) |
 
 ---
 *The code and this summary were prepared with the help of Claude Code (AI), working from the project's code and logged results. The study design and the benchmark requests are by Shoaib Ahmad.*
