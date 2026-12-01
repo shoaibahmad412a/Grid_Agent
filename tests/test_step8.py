@@ -159,7 +159,7 @@ def test_tables_and_figures_per_model(monkeypatch, tmp_path, bench118):
     df = score_all(recs, truth, net)
     ct = cost_table(df).set_index("series")
     assert ct.loc["api-gpt-6-luna", "decisions"] == 5
-    assert ct.loc["api-gpt-6-luna", "cost_usd"] == pytest.approx(5 * cost_usd("gpt-6-luna", 4000, 300, 2000))
+    assert ct.loc["api-gpt-6-luna", "cost_usd"] == pytest.approx(5 * cost_usd("gpt-6-luna", 4000, 300, 2000), abs=1e-6)
 
     import make_figures as mf
     monkeypatch.setattr(mf, "FIG", tmp_path / "fig")

@@ -254,6 +254,6 @@ def cost_table(df: pd.DataFrame) -> pd.DataFrame:
         rows.append({"series": series, "model": model, "decisions": int(len(g)),
                      "tokens_in": int(g["tokens_in"].fillna(0).sum()), "tokens_out": int(g["tokens_out"].fillna(0).sum()),
                      "tokens_cached": int(pd.to_numeric(g.get("tokens_cached"), errors="coerce").fillna(0).sum()),
-                     "cost_usd": round(float(cost.sum()), 4) if cost.notna().any() else np.nan,
+                     "cost_usd": round(float(cost.sum()), 6) if cost.notna().any() else np.nan,
                      "cost_usd_per_decision": round(float(cost.mean()), 6) if cost.notna().any() else np.nan})
     return pd.DataFrame(rows)
