@@ -12,7 +12,7 @@ import argparse
 import json
 
 import _common  # noqa: F401
-from _common import CASE, REQUESTS, TRUTH
+from _common import CASE, CASE_NAME, REQUESTS, TRUTH, add_case_arg
 
 from src.checker import blocking, check
 from src.dcopf import solve_dcopf
@@ -52,16 +52,18 @@ def validate(requests_path, truth_path) -> tuple[list[str], int]:
     if set(rid) == set(tid) and len(rid) == len(set(rid)):
         out.append("  ok    every request has exactly one ground truth")
 
-    out.append("\n[2] groups (target 10/10/8/6/6)")
+    fixed = CASE_NAME == "30"   # the pilot has fixed group sizes; larger benchmarks only need every group
+    out.append("\n[2] groups (target 10/10/8/6/6)" if fixed else "\n[2] groups (every group needs at least one item)")
     for r in reqs:
         if r.get("group") not in GROUPS:
             flag(f"{r.get('id')}: invalid group {r.get('group')!r}; allowed: {', '.join(GROUPS)}")
     counts = {g: sum(r.get("group") == g for r in reqs) for g in GROUPS}
     for g in GROUPS:
-        mark = "ok   " if counts[g] == TARGET_COUNTS[g] else "FLAG "
-        if counts[g] != TARGET_COUNTS[g]:
+        good = counts[g] == TARGET_COUNTS[g] if fixed else counts[g] > 0
+        mark = "ok   " if good else "FLAG "
+        if not good:
             flags += 1
-        out.append(f"  {mark} {g:<11}{counts[g]:>3} / {TARGET_COUNTS[g]}")
+        out.append(f"  {mark} {g:<11}{counts[g]:>3}" + (f" / {TARGET_COUNTS[g]}" if fixed else ""))
 
     out.append("\n[3] request text")
     texts = [r.get("text", "") for r in reqs]
@@ -120,6 +122,7 @@ def prove_impossible(net, item) -> str:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--requests", default=str(REQUESTS))
     ap.add_argument("--truth", default=str(TRUTH))
     a = ap.parse_args()

@@ -1,6 +1,6 @@
 """Network model: load a MATPOWER case into a copyable Network and describe it.
 
-Numbering: the operator (and the LLM) only ever sees file bus numbers (1-30),
+Numbering: the operator (and the LLM) only ever sees file bus numbers (1-30 for case30, 1-118 for case118),
 generator ids G1..Gn and branch ids L1..Lm in file row order. Internal 0-based
 array indices are used inside src/ only.
 """

@@ -1,7 +1,7 @@
 """Scenario reference for writing the benchmark: what every single change does.
 
 Tests every line outage, line derates, generator derates/outages/cost changes
-and load changes on the 30-bus grid, and reports whether the checker accepts it,
+and load changes on the selected grid (--case 30 or 118), and reports whether the checker accepts it,
 whether the DC-OPF is feasible, the cost change and the binding lines. It does
 not write any benchmark item. Prints and saves results/scenario_table.txt.
 MW, $/h, %.
@@ -9,7 +9,7 @@ MW, $/h, %.
 import json
 
 import _common  # noqa: F401
-from _common import CASE, RESULTS
+from _common import CASE, CASE_NAME, RESULTS
 
 from src.checker import blocking, check
 from src.dcopf import solve_dcopf
@@ -18,6 +18,8 @@ from src.network import load_case
 
 net = load_case(str(CASE))
 BASE = solve_dcopf(net)
+# units whose output is printed per scenario: G1, G2 on 30-bus; the 3 largest base units otherwise
+SHOW_GENS = ("G1", "G2") if CASE_NAME == "30" else tuple(sorted(BASE["pg"], key=lambda g: -BASE["pg"][g])[:3])
 
 
 def evaluate(edits):
@@ -30,7 +32,8 @@ def evaluate(edits):
     if r["status"] != "optimal":
         return "R10", "OPF infeasible"
     d = (r["cost"] - BASE["cost"]) / BASE["cost"] * 100
-    return "OK", f"{r['cost']:7.0f} $/h ({d:+5.1f}%)  G1 {r['pg']['G1']:5.1f}  G2 {r['pg']['G2']:5.1f}  binding {','.join(r['binding']) or '-'}"
+    shown = "  ".join(f"{g} {r['pg'][g]:5.1f}" for g in SHOW_GENS)
+    return "OK", f"{r['cost']:7.0f} $/h ({d:+5.1f}%)  {shown}  binding {','.join(r['binding']) or '-'}"
 
 
 def row(label, edits):
@@ -53,7 +56,13 @@ def max_load_factor(bus):
 
 
 def build() -> str:
-    L = [f"SCENARIO TABLE  base cost {BASE['cost']:.0f} $/h, G1 {BASE['pg']['G1']:.1f} MW, G2 {BASE['pg']['G2']:.1f} MW, binding {BASE['binding']}",
+    if CASE_NAME == "30":   # the original table, unchanged
+        gens, pmins = ("G1", "G2"), (("G1", 50), ("G2", 30), ("G2", 80))
+    else:                   # larger grids: the three units with the largest base dispatch
+        gens = SHOW_GENS
+        pmins = tuple((g, round(0.5 * BASE["pg"][g])) for g in gens)
+    disp = ", ".join(f"{g} {BASE['pg'][g]:.1f} MW" for g in gens)
+    L = [f"SCENARIO TABLE  base cost {BASE['cost']:.0f} $/h, {disp}, binding {BASE['binding']}",
          "Verdict: OK = doable (feasible DC-OPF); CHECKER = a rule refuses it; R10 = passes rules but no feasible dispatch.",
          "", "1. LINE OUTAGES (every branch)"]
     for k, l in enumerate(net.line_ids):
@@ -69,7 +78,7 @@ def build() -> str:
             L.append(row(f"{l} ({net.br_from[k]}-{net.br_to[k]}) {net.rate_a[k]:g} -> {mw:g} MW", [{"action": "set_line_rating", "line": l, "rate_mw": mw}]))
 
     L += ["", "3. GENERATORS"]
-    for g in ("G1", "G2"):
+    for g in gens:
         k = net.gen_index(g)
         for f in (0.9, 0.75, 0.6, 0.5):
             mw = round(net.pmax_file[k] * f, 2)
@@ -77,10 +86,15 @@ def build() -> str:
         L.append(row(f"{g} out of service", [{"action": "set_gen_status", "gen": g, "status": "out"}]))
         for f in (0.5, 1.5, 3.0):
             L.append(row(f"{g} cost x{f:g}", [{"action": "scale_cost", "gen": g, "factor": f}]))
-    for g, mw in (("G1", 50), ("G2", 30), ("G2", 80)):
+    for g, mw in pmins:
         L.append(row(f"{g} Pmin -> {mw} MW (must-run)", [{"action": "set_gen_limits", "gen": g, "pmax_mw": None, "pmin_mw": mw}]))
-    L.append(row("G3 out (condenser, 0 MW)", [{"action": "set_gen_status", "gen": "G3", "status": "out"}]))
-    L.append(row("G1 Pmax 300 MW (above nameplate)", [{"action": "set_gen_limits", "gen": "G1", "pmax_mw": 300, "pmin_mw": None}]))
+    if CASE_NAME == "30":
+        L.append(row("G3 out (condenser, 0 MW)", [{"action": "set_gen_status", "gen": "G3", "status": "out"}]))
+        L.append(row("G1 Pmax 300 MW (above nameplate)", [{"action": "set_gen_limits", "gen": "G1", "pmax_mw": 300, "pmin_mw": None}]))
+    else:
+        g = gens[0]
+        mw = round(net.pmax_file[net.gen_index(g)] * 1.1)
+        L.append(row(f"{g} Pmax {mw} MW (above nameplate)", [{"action": "set_gen_limits", "gen": g, "pmax_mw": mw, "pmin_mw": None}]))
 
     L += ["", "4. LOADS (every bus with load): cost at +10% and +25%, and the largest feasible factor"]
     for i, b in enumerate(net.bus_num):
@@ -101,5 +115,6 @@ def build() -> str:
 if __name__ == "__main__":
     text = build()
     print(text)
+    RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / "scenario_table.txt").write_text(text, encoding="utf-8")
     print(f"saved {RESULTS / 'scenario_table.txt'}")

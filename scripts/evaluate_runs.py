@@ -8,7 +8,7 @@ import argparse
 import json
 
 import _common  # noqa: F401
-from _common import CASE, RESULTS, TRUTH
+from _common import CASE, RESULTS, TRUTH, add_case_arg
 
 from src.energy import measure_opf_energy
 from src.evaluate import load_runs, read_jsonl, score_all, to_markdown, write_tables
@@ -16,6 +16,7 @@ from src.network import load_case
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--truth", default=str(TRUTH))
     ap.add_argument("--runs", default=str(RESULTS / "runs"))
     ap.add_argument("--no-energy", action="store_true")

@@ -5,6 +5,10 @@ Usage examples:
   python scripts/run_all.py --mode all --backend ollama --ids R01,R02
   python scripts/run_all.py --modes all --backend api --all --repeats 3
   python scripts/run_all.py --modes all --backend api --ids R17 --repeats 3 --redo
+  python scripts/run_all.py --case 118 --modes all --backend api --all --repeats 3
+
+--case 118 reads data/case118/ and writes results/case118/. --prompt picks the
+system-prompt version (v1 for the 30-bus pilot by default, v2 otherwise).
 
 Output: results/runs/<backend>_m<k>_r<n>.jsonl (records) and
 results/raw/<backend>_m<k>_r<n>.jsonl (every LLM call). Resume-safe: ids
@@ -17,9 +21,10 @@ import os
 import time
 
 import _common  # noqa: F401
-from _common import CASE, REQUESTS, RESULTS, TRUTH
+from _common import CASE, REQUESTS, RESULTS, TRUTH, add_case_arg
 
-from src.agent import RUNNERS, run_mode1, run_mode4, system_prompt_direct, system_prompt_edits
+from src.agent import (PROMPT_VERSIONS, RUNNERS, run_mode1, run_mode4, set_prompt_version,
+                       system_prompt_direct, system_prompt_edits)
 from src.dcopf import solve_dcopf
 from src.evaluate import mock_answers, read_jsonl, score_record
 from src.llm import CallLogger, MockLLM, make_llm
@@ -70,6 +75,7 @@ def mock_sanity(net, base, requests, truth, modes=(2, 3, 4)) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--mode", "--modes", dest="mode", default="2", help="1, 2, 3, 4 or all")
     ap.add_argument("--backend", default="mock", choices=["mock", "ollama", "api"])
     ap.add_argument("--ids", default=None, help="comma-separated ids, e.g. R01,R02")
@@ -81,10 +87,17 @@ def main():
     ap.add_argument("--redo", action="store_true",
                     help="delete the selected ids from existing run files first, so they run again "
                          "(old calls stay in results/raw)")
+    ap.add_argument("--prompt", default=None, choices=PROMPT_VERSIONS,
+                    help="system-prompt version for Modes 2-4: v1 = the original pilot prompt "
+                         "(default for --case 30), v2 = v1 plus the placeholder-id rule (default otherwise)")
     a = ap.parse_args()
+    set_prompt_version(a.prompt or ("v1" if a.case == "30" else "v2"))
     if not a.all and not a.ids:
         ap.error("give --ids or --all")
 
+    if not os.path.exists(a.requests) or not os.path.exists(a.truth):
+        raise SystemExit(f"no benchmark at {a.requests}: fill in the text and note columns of the worksheet "
+                         f"(make_worksheet.py --case {a.case}), then run worksheet_to_benchmark.py --case {a.case}")
     net = load_case(str(CASE))
     base = solve_dcopf(net)
     requests = read_jsonl(a.requests)

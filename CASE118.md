@@ -1,0 +1,70 @@
+# Extension: IEEE 118-bus grid (Step 7)
+
+The pilot ran on the IEEE 30-bus grid. This step adds the IEEE 118-bus grid
+(PGLib-OPF `pglib_opf_case118_ieee`) so the study can be repeated on a larger
+system and with more models. The 30-bus study is unchanged and still runs
+exactly as before.
+
+## Keeping the 30-bus pilot intact
+
+- The branch `archive/pilot-30bus-v1` keeps the code exactly as it was when the
+  pilot results were produced (`git checkout archive/pilot-30bus-v1`).
+- On the current code, `--case 30` is the default for every script, and it reads
+  and writes the same files as before (`data/`, `results/`).
+- The 30-bus runs use prompt `v1` by default: the pilot prompt, word for word,
+  with the same SHA as in the pilot run files (`b673214ae16d` for Modes 2–4 and
+  `1ea6c544711b` for Mode 1). A test checks this.
+
+## The 118-bus grid
+
+| | 30-bus | 118-bus |
+|---|---|---|
+| Buses / generators / branches | 30 / 6 / 41 | 118 / 54 / 186 |
+| Load / capacity (MW) | 283.4 / 363 | 4,242 / 6,515 |
+| Base DC-OPF cost ($/h) | 7,504 | 93,133 |
+| Lines at their limit in the base case | L1 | L106 (49–69), L163 (100–103) |
+| Grid description in the prompt | ~400 tokens | ~2,100 tokens |
+
+Many 118-bus "generators" are synchronous condensers (Pmax = 0 MW). The grid
+description marks them, and asking one of them for MW is one of the impossible
+requests.
+
+## What changed in the code
+
+- `--case 30|118` on every script. The 118-bus files live in their own folders:
+  `data/case118/` (worksheet, requests, ground truth) and `results/case118/`.
+- The prompts take the grid name and id ranges from the loaded grid, so
+  nothing in `src/agent.py` is tied to 30-bus.
+- Prompt `v2` (default for 118-bus) adds one rule: the ids in the schema and
+  examples are placeholders. In the pilot, 5 of the 6 false refusals came from
+  the model reading the `scale_cost` example's "G3" as the only generator whose
+  cost could change. Choose with `run_all.py --prompt v1|v2`. Every run record
+  now stores `prompt_version`.
+- `make_worksheet.py --case 118` writes 60 checked scenarios: 14 outage, 14 gen,
+  12 load, 10 combined and 10 impossible. The impossible ones cover R2, R4, R5,
+  R8, R9 and R10.
+- `scripts/estimate_cost.py` estimates the API cost before a run. It is
+  calibrated on the pilot's logged calls; re-predicting the pilot gives 754k
+  input and 134k output tokens, against the 723k and 134k actually logged.
+- `tests/test_step7.py` adds 13 tests, for 114 in total. On the 118-bus grid
+  they check that our DC-OPF matches pandapower and that a mock run of
+  Modes 1–4 scores 100%.
+
+## Workflow for the 118-bus benchmark
+
+```bash
+python scripts/scenario_table.py --case 118          # what every single change does (reference)
+python scripts/make_worksheet.py --case 118          # data/case118/benchmark_worksheet.csv
+# -> Shoaib writes the `text` and `note` columns (human-only, as in the pilot).
+#    More rows can be added: copy a row, change the edits, give it a new id.
+python scripts/worksheet_to_benchmark.py --case 118  # writes requests.jsonl + ground_truth.jsonl, validates
+python scripts/estimate_cost.py --case 118 --budget 5
+python scripts/run_all.py --case 118 --modes all --backend api --ids R01,R02 --repeats 1   # small trial first
+python scripts/run_all.py --case 118 --modes all --backend api --all --repeats 3
+python scripts/evaluate_runs.py --case 118
+python scripts/make_figures.py --case 118
+python scripts/export_failures.py --case 118
+```
+
+The next step is running several models. It needs a model name in the run ids,
+so that runs from different models don't overwrite each other.

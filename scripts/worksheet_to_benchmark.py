@@ -6,18 +6,17 @@ It copies the researcher's words exactly; it never writes or changes wording.
 Refuses to run while any row has an empty text or note, and refuses to overwrite
 existing benchmark files unless --force is given.
 
-Usage: python scripts/worksheet_to_benchmark.py [--force]
+Usage: python scripts/worksheet_to_benchmark.py [--case 30|118] [--force]
+(--case 118 reads and writes the files in data/case118/.)
 """
 import argparse
 import csv
 import json
 
 import _common  # noqa: F401
-from _common import REQUESTS, ROOT, TRUTH
+from _common import REQUESTS, TRUTH, WORKSHEET, add_case_arg
 
 from validate_benchmark import validate
-
-WORKSHEET = ROOT / "data" / "benchmark_worksheet.csv"
 
 
 def convert(rows):
@@ -38,11 +37,12 @@ def convert(rows):
 
 def main():
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--worksheet", default=str(WORKSHEET))
     ap.add_argument("--force", action="store_true", help="overwrite existing benchmark files")
     a = ap.parse_args()
     if (REQUESTS.exists() or TRUTH.exists()) and not a.force:
-        raise SystemExit("data/requests.jsonl or data/ground_truth.jsonl exists; use --force to overwrite")
+        raise SystemExit(f"{REQUESTS} or {TRUTH} exists; use --force to overwrite")
     with open(a.worksheet, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     try:

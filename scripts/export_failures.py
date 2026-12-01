@@ -10,7 +10,7 @@ import json
 import os
 
 import _common  # noqa: F401
-from _common import CASE, REQUESTS, RESULTS, TRUTH
+from _common import CASE, REQUESTS, RESULTS, TRUTH, add_case_arg
 
 from src.dcpf import dc_power_flow
 from src.evaluate import load_runs, read_jsonl, score_record
@@ -66,6 +66,7 @@ def failure_rows(records, truth, requests, net):
 
 def main():
     ap = argparse.ArgumentParser()
+    add_case_arg(ap)
     ap.add_argument("--truth", default=str(TRUTH))
     ap.add_argument("--requests", default=str(REQUESTS))
     ap.add_argument("--runs", default=str(RESULTS / "runs"))
@@ -76,6 +77,7 @@ def main():
             if any((r.get("my_label") or "").strip() for r in csv.DictReader(f)):
                 raise SystemExit(f"{a.out} already has labels in my_label; not overwriting it.")
     rows = failure_rows(load_runs(a.runs), read_jsonl(a.truth), read_jsonl(a.requests), load_case(str(CASE)))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
