@@ -7,8 +7,8 @@ exactly as before.
 
 ## Keeping the 30-bus pilot intact
 
-- The git tag `v1-case30-pilot` marks the code exactly as it was when the pilot
-  results were produced (`git checkout v1-case30-pilot`).
+- The branch `archive/pilot-30bus-v1` keeps the code exactly as it was when the
+  pilot results were produced (`git checkout archive/pilot-30bus-v1`).
 - On the current code, `--case 30` is the default for every script, and it reads
   and writes the same files as before (`data/`, `results/`).
 - The 30-bus runs use prompt `v1` by default: the pilot prompt, word for word,

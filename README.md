@@ -158,7 +158,7 @@ Without a checker (M2), the model refused requests whose problem is **visible in
 
 ## 9. Extension: IEEE 118-bus (in progress)
 
-The code now also runs on the IEEE 118-bus grid (`--case 118` on every script), as the first step towards a larger study with several models. The 30-bus pilot above is unchanged: it is the default (`--case 30`), uses the original prompt, and its code is tagged `v1-case30-pilot`. See [CASE118.md](CASE118.md).
+The code now also runs on the IEEE 118-bus grid (`--case 118` on every script), as the first step towards a larger study with several models. The 30-bus pilot above is unchanged: it is the default (`--case 30`), uses the original prompt, and its code is kept unchanged on the branch `archive/pilot-30bus-v1`. See [CASE118.md](CASE118.md).
 
 ## 10. Repository guide
 
