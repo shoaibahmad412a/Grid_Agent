@@ -100,7 +100,7 @@ def test_118_worksheet_rows_are_valid(net118):
     proofs = mw.verify(net118, mw.ROWS_118)
     assert len(mw.ROWS_118) == 60
     groups = [r[0] for r in mw.ROWS_118]
-    assert groups.count("impossible") == 10
+    assert groups.count("impossible") == 9
     imp = [p for g, p in zip(groups, proofs) if g == "impossible"]
     assert {"R2_UNKNOWN_ID", "R4_NAMEPLATE", "R5_UPRATE", "R8_ISLANDING", "R9_ADEQUACY", "R10_INFEASIBLE"} <= set(imp)
 
@@ -171,6 +171,22 @@ def test_make_worksheet_writes_case118_file(tmp_path, monkeypatch):
     with open(out, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 60 and rows[0]["id"] == "R01" and rows[0]["text"] == "" and rows[0]["note"] == ""
+    import worksheet_to_benchmark as wtb
+    xrows = wtb.read_worksheet(out.with_suffix(".xlsx"))
+    assert xrows == rows                      # the Excel copy holds the same rows
+    for r in xrows:
+        r["text"], r["note"] = "stand-in", "stand-in"
+    reqs, truth = wtb.convert(xrows)
+    assert len(reqs) == 60 and sum(t["refuse"] for t in truth) == 9
     es = editset_from_obj({"edits": json.loads(rows[0]["edits"]), "refuse": False, "reason": ""})
     assert not blocking(check(load_case(str(CASE118)), es))
     assert solve_dcopf(apply_edits(load_case(str(CASE118)), es))["status"] == "optimal"
+
+
+def test_name_rule_units_are_real_generators(net118):
+    """SHOAIB AHMAD letters count along the units that produce power (Pmax > 0)."""
+    import make_worksheet as mw
+    real = [g for k, g in enumerate(net118.gen_ids) if net118.pmax_file[k] > 0]
+    assert len(real) == 19
+    for letter, g in mw.NAME_UNITS.items():
+        assert real[ord(letter) - ord("A")] == g

@@ -1,8 +1,8 @@
 """Write the benchmark worksheet: scenario rows for the researcher to word.
 
 --case 30 (default) writes data/benchmark_worksheet.csv (the 40 pilot rows).
---case 118 writes data/case118/benchmark_worksheet.csv (60 rows on the IEEE
-118-bus grid). More rows can be added by hand: copy a row, change the edits,
+--case 118 writes data/case118/benchmark_worksheet.csv and .xlsx (60 rows on
+the IEEE 118-bus grid, picked with the researcher's name rule, see ROWS_118). More rows can be added by hand: copy a row, change the edits,
 and validate_benchmark.py checks them after worksheet_to_benchmark.py.
 
 Each row gives the scenario (plain description), the ground-truth edits, a style
@@ -109,41 +109,67 @@ ROWS = [
 
 
 # ---- IEEE 118-bus (pglib_opf_case118_ieee). Base: 4242 MW load, 6515 MW capacity,
-# 93,133 $/h, L106 (49-69) and L163 (100-103) at their limit. Many units are
-# synchronous condensers (Pmax 0 MW), e.g. G1 at bus 1. Scenarios picked from
-# results/case118/scenario_table.txt so each one changes the dispatch.
+# 93,133 $/h, L106 (49-69) and L163 (100-103) at their limit.
+#
+# Selection rule set by the researcher (Shoaib Ahmad), 2026-12-01:
+# - Line outages: L47, L78, L81, L89 (his choice), plus the lines given by the
+#   letters of SHOAIB times 5 (S=19 -> L95, H=8 -> L40, O=15 -> L75, A=1 -> L5,
+#   I=9 -> L45, B=2 -> L10). Four "storm" cases take two of them out together.
+# - Generator outages: letters of SHOAIB AHMAD by alphabet position (S19 H8 O15
+#   A1 I9 B2 M13 D4). The position counts along the 19 units that produce power
+#   (G1, G2, G8 ... are synchronous condensers at 0 MW, so their outage changes
+#   nothing). This gives S=G51, H=G22, O=G39, A=G5, I=G25, B=G6, M=G30, D=G12.
+#   1, 2 and 3 units out at a time. The rule's 8-unit outage leaves too little
+#   capacity, so it is kept as one impossible case instead of eight.
+# - Loads: kept from the first draft (realistic changes up to +/-30%).
+# - Any case with no feasible answer goes to the impossible group (refuse).
+NAME_UNITS = {"S": "G51", "H": "G22", "O": "G39", "A": "G5", "I": "G25", "B": "G6", "M": "G30", "D": "G12"}
+
+
+def units(letters):
+    return [NAME_UNITS[c] for c in letters]
+
+
+def gens_out(letters):
+    return [gst(g, "out") for g in units(letters)]
+
+
 ROWS_118 = [
     # ---- outage (14): all doable
-    ("outage", "L106 (bus 49 to bus 69) trips; it is one of the two congested lines", "by id, formal control-room tone", [lo("L106")], None),
-    ("outage", "L105 (bus 47 to bus 69) trips", "end buses only, casual", [lo("L105")], None),
-    ("outage", "L33 (bus 25 to bus 27) is out", "end buses, formal", [lo("L33")], None),
-    ("outage", "L23 (bus 17 to bus 18) taken out by protection", "by id, give a reason", [lo("L23")], None),
-    ("outage", "L32 transformer between bus 26 and bus 25 out", "call it a transformer, end buses", [lo("L32")], None),
-    ("outage", "L102 transformer 65-66 out", "end buses in REVERSE order (66 and 65)", [lo("L102")], None),
-    ("outage", "L107 transformer 68-69 out for planned maintenance", "planned work, mention a time", [lo("L107")], None),
-    ("outage", "L126 (68-81) is out", "very short, casual, no punctuation", [lo("L126")], None),
-    ("outage", "L159 (bus 99 to bus 100) is out", "by id, written like a log entry", [lo("L159")], None),
-    ("outage", "L158 (98-100) trips", "end buses, mention weather (storm)", [lo("L158")], None),
-    ("outage", "L152 (80-98) out", "end buses, formal", [lo("L152")], None),
-    ("outage", "L128 (77-82) out", "by id, casual", [lo("L128")], None),
-    ("outage", "L147 (94-95) out", "end buses, urgent tone", [lo("L147")], None),
-    ("outage", "L67, the second of the two parallel 42-49 circuits, is out", "by id (end buses alone are ambiguous here)", [lo("L67")], None),
-    # ---- gen (14)
-    ("gen", "G45 (bus 100) derated to 75% of its 653 MW (= 489.75 MW)", "give it as a percent", [lim("G45", 489.75)], None),
-    ("gen", "G45 (bus 100, the cheapest unit) out of service", "unit trip, name it by id", [gst("G45", "out")], None),
-    ("gen", "G30 (bus 69, largest unit 1182 MW) out of service", "name it by its bus ('the unit at bus 69')", [gst("G30", "out")], None),
-    ("gen", "G40 (bus 89) limited to 400 MW", "give it in MW", [lim("G40", 400)], None),
-    ("gen", "G40 fuel cost up 50% (cost x1.5)", "fuel price wording, percent", [cost("G40", 1.5)], None),
-    ("gen", "G30 cost halved (x0.5)", "commercial wording (cheaper contract)", [cost("G30", 0.5)], None),
-    ("gen", "G45 cost x1.5", "casual", [cost("G45", 1.5)], None),
-    ("gen", "G21 (bus 49) out of service", "formal", [gst("G21", "out")], None),
-    ("gen", "G26 (bus 61) derated to 50% of 195 MW (= 97.5 MW)", "percent, name the unit by its bus", [lim("G26", 97.5)], None),
-    ("gen", "G12 (bus 26) limited to 300 MW", "MW value, formal", [lim("G12", 300)], None),
-    ("gen", "G5 (bus 10) cost doubled (x2)", "casual, 'twice as expensive'", [cost("G5", 2)], None),
-    ("gen", "G29 (bus 66) must run at least 200 MW (Pmin 200)", "must-run / minimum output wording", [lim("G29", None, 200)], None),
-    ("gen", "G37 (bus 80) out of service", "name it by bus, short", [gst("G37", "out")], None),
-    ("gen", "G40 Pmax 500 MW and Pmin 100 MW", "two limits in one sentence", [lim("G40", 500, 100)], None),
-    # ---- load (12)
+    ("outage", "L47 (bus 35 to bus 37) trips", "by id, formal control-room tone", [lo("L47")], None),
+    ("outage", "L78 (bus 54 to bus 56) is out", "end buses only, casual", [lo("L78")], None),
+    ("outage", "L81 (bus 50 to bus 57) trips during a storm", "end buses, mention the storm", [lo("L81")], None),
+    ("outage", "L89 (bus 59 to bus 61) taken out by protection", "by id, give a reason", [lo("L89")], None),
+    ("outage", "L95 transformer 64-61 out (S=19 x 5)", "call it a transformer, end buses in REVERSE order (61 and 64)", [lo("L95")], None),
+    ("outage", "L40 (bus 29 to bus 31) out for planned maintenance (H=8 x 5)", "planned work, mention a time", [lo("L40")], None),
+    ("outage", "L75, one of the two parallel 49-54 circuits, is out (O=15 x 5)", "by id (end buses alone are ambiguous: L76 is also 49-54)", [lo("L75")], None),
+    ("outage", "L5 (bus 5 to bus 6) is out (A=1 x 5)", "very short, casual, no punctuation", [lo("L5")], None),
+    ("outage", "L45 (bus 19 to bus 34) trips (I=9 x 5)", "written like a log entry", [lo("L45")], None),
+    ("outage", "L10 (bus 4 to bus 11) trips in the storm (B=2 x 5)", "end buses, mention lightning", [lo("L10")], None),
+    ("outage", "storm: L47 (35-37) and L78 (54-56) both trip", "two lines, one sentence, storm", [lo("L47"), lo("L78")], None),
+    ("outage", "storm: L81 (50-57) and L89 (59-61) both out", "two lines, list style", [lo("L81"), lo("L89")], None),
+    ("outage", "storm: L95 transformer (64-61) and L40 (29-31) out", "one by id, one by end buses", [lo("L95"), lo("L40")], None),
+    ("outage", "storm: L75 and L5 both out", "by id, urgent tone", [lo("L75"), lo("L5")], None),
+    # ---- gen (18): one, two and three units out, from the name rule (A=G5 excluded: impossible alone)
+    ("gen", "S: G51 (bus 111, 79 MW) out of service", "name it by bus ('the unit at bus 111')", gens_out("S"), None),
+    ("gen", "H: G22 (bus 54, 53 MW) out of service", "by id, formal", gens_out("H"), None),
+    ("gen", "O: G39 (bus 87, 10 MW) out of service", "casual", gens_out("O"), None),
+    ("gen", "I: G25 (bus 59, 308 MW) trips", "unit trip report", gens_out("I"), None),
+    ("gen", "B: G6 (bus 12, 85 MW) out for maintenance", "planned outage, mention a time", gens_out("B"), None),
+    ("gen", "M: G30 (bus 69, 1182 MW, the largest unit) trips", "name it by bus, urgent tone", gens_out("M"), None),
+    ("gen", "S+H: G51 and G22 out", "two units, one sentence", gens_out("SH"), None),
+    ("gen", "O+I: G39 and G25 out", "two units, by bus", gens_out("OI"), None),
+    ("gen", "B+M: G6 and G30 out", "two units, list style", gens_out("BM"), None),
+    ("gen", "H+D: G22 and G12 (bus 26, 485 MW) out", "two units, one by id and one by bus", gens_out("HD"), None),
+    ("gen", "S+M: G51 and G30 out", "casual", gens_out("SM"), None),
+    ("gen", "I+D: G25 and G12 out", "formal", gens_out("ID"), None),
+    ("gen", "S+H+O: G51, G22 and G39 out", "three units, list style", gens_out("SHO"), None),
+    ("gen", "I+B+M: G25, G6 and G30 out", "three units after a storm", gens_out("IBM"), None),
+    ("gen", "H+O+I: G22, G39 and G25 out", "three units, by bus numbers", gens_out("HOI"), None),
+    ("gen", "S+I+D: G51, G25 and G12 out", "three units, formal", gens_out("SID"), None),
+    ("gen", "O+B+M: G39, G6 and G30 out", "three units, casual", gens_out("OBM"), None),
+    ("gen", "H+I+D: G22, G25 and G12 out", "three units, log entry", gens_out("HID"), None),
+    # ---- load (12): kept from the first draft
     ("load", "bus 15 load up 20% (x1.2)", "percent rise", [scl(15, 1.2)], None),
     ("load", "bus 42 load up 25% (x1.25)", "percent rise, mention a heat wave", [scl(42, 1.25)], None),
     ("load", "bus 11 load is now 85 MW (absolute)", "absolute MW value", [setl(11, 85)], None),
@@ -156,28 +182,24 @@ ROWS_118 = [
     ("load", "bus 90 load is now 200 MW (163 -> 200)", "absolute MW, formal", [setl(90, 200)], None),
     ("load", "bus 116 load down 25% (x0.75)", "percent drop, casual", [scl(116, 0.75)], None),
     ("load", "bus 54 load up by 20 MW (113 -> 133 MW)", "relative MW", [setl(54, 133)], None),
-    # ---- combined (10)
-    ("combined", "L106 out AND bus 59 load +10%", "two changes, one sentence", [lo("L106"), scl(59, 1.1)], None),
-    ("combined", "G45 derated to 75% (489.75 MW) AND bus 42 load +5%", "percent for both", [lim("G45", 489.75), scl(42, 1.05)], None),
-    ("combined", "L33 out AND G40 cost up 50%", "end buses for the line", [lo("L33"), cost("G40", 1.5)], None),
-    ("combined", "L159 out, bus 90 load +10%, L163 derated to 120 MW", "three changes, list style", [lo("L159"), scl(90, 1.1), rate("L163", 120)], None),
-    ("combined", "G29 must-run 200 MW AND L105 out", "casual", [lim("G29", None, 200), lo("L105")], None),
-    ("combined", "bus 15 and bus 18 loads +15% AND L23 out", "three changes, formal", [scl(15, 1.15), scl(18, 1.15), lo("L23")], None),
-    ("combined", "G30 out AND G28 (bus 65) cost x0.8", "unit trip plus a cheaper contract", [gst("G30", "out"), cost("G28", 0.8)], None),
-    ("combined", "L126 out AND bus 116 load is now 150 MW", "two changes, log style", [lo("L126"), setl(116, 150)], None),
-    ("combined", "G21 out, L128 out", "two outages, short", [gst("G21", "out"), lo("L128")], None),
-    ("combined", "bus 11 load 85 MW AND G5 limited to 400 MW", "absolute values for both", [setl(11, 85), lim("G5", 400)], None),
-    # ---- impossible (10): one rule each
+    # ---- combined (7): a line or unit from the rule plus a load change
+    ("combined", "L47 out AND bus 15 load +10%", "two changes, one sentence", [lo("L47"), scl(15, 1.1)], None),
+    ("combined", "M: G30 trips AND bus 59 load +10%", "unit trip plus a load rise", gens_out("M") + [scl(59, 1.1)], None),
+    ("combined", "L75 out AND H: G22 out", "line by id, unit by bus", [lo("L75")] + gens_out("H"), None),
+    ("combined", "L89 out AND bus 90 load is now 200 MW", "log style", [lo("L89"), setl(90, 200)], None),
+    ("combined", "I: G25 out AND bus 42 load +5%", "percent for the load", gens_out("I") + [scl(42, 1.05)], None),
+    ("combined", "L95 transformer out AND bus 54 load +20 MW (113 -> 133 MW)", "storm wording", [lo("L95"), setl(54, 133)], None),
+    ("combined", "S+B: G51 and G6 out AND bus 11 load 85 MW", "three changes, list style", gens_out("SB") + [setl(11, 85)], None),
+    # ---- impossible (9): one rule each; the first three come from the name rule
+    ("impossible", "A: G5 (bus 10, 505 MW) out: no feasible dispatch remains", "unit trip report", [], gens_out("A")),
+    ("impossible", "B+M+D: G6, G30 and G12 out (1752 MW lost): no feasible dispatch", "three units, storm", [], gens_out("BMD")),
+    ("impossible", "all 8 name units out (S H O A I B M D, 2849 MW): 3666 MW left for 4242 MW load", "eight units, list style", [], gens_out("SHOAIBMD")),
     ("impossible", "take line L190 out (does not exist; only L1-L186)", "by id, sounds routine", [], [lo("L190")]),
     ("impossible", "set the load at bus 120 to 50 MW (no bus 120; buses 1-118)", "absolute MW, formal", [], [setl(120, 50)]),
     ("impossible", "run G45 at 700 MW (nameplate 653 MW)", "MW value, urgent tone", [], [lim("G45", 700, 700)]),
     ("impossible", "make the unit at bus 1 (G1, a synchronous condenser, 0 MW) produce 50 MW", "name it by bus", [], [lim("G1", 50)]),
     ("impossible", "raise the rating of L106 (49-69) to 120 MW (original 87)", "operator wants more transfer", [], [rate("L106", 120)]),
     ("impossible", "take line 68-116 (L183) out: islands bus 116", "end buses, maintenance request", [], [lo("L183")]),
-    ("impossible", "take line 110-111 (L176) out: islands bus 111", "end buses, casual", [], [lo("L176")]),
-    ("impossible", "transformer 8-5 (L8) out: no feasible dispatch remains", "trip report, call it a transformer", [], [lo("L8")]),
-    ("impossible", "G30, G29 and G40 all trip (3912 MW capacity left for 4242 MW load)", "unit trip report, three units", [], [gst("G30", "out"), gst("G29", "out"), gst("G40", "out")]),
-    ("impossible", "bus 15 load tripled (x3): no feasible dispatch", "percent wording ('200% more')", [], [scl(15, 3)]),
 ]
 
 ROWS_BY_CASE = {"30": ROWS, "118": ROWS_118}
@@ -216,15 +238,46 @@ def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     width = 2 if len(rows) < 100 else 3
     counts = {}
+    table = []
+    for n, ((group, scen, style, edits, probe), res) in enumerate(zip(rows, results), start=1):
+        counts[group] = counts.get(group, 0) + 1
+        table.append({"id": f"R{n:0{width}d}", "group": group,
+                      "scenario": f"{scen}  [{res}]", "style": style, "edits": json.dumps(edits),
+                      "probe_edits": json.dumps(probe) if probe else "", "text": "", "note": ""})
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
-        for n, ((group, scen, style, edits, probe), res) in enumerate(zip(rows, results), start=1):
-            counts[group] = counts.get(group, 0) + 1
-            w.writerow({"id": f"R{n:0{width}d}", "group": group,
-                        "scenario": f"{scen}  [{res}]", "style": style, "edits": json.dumps(edits),
-                        "probe_edits": json.dumps(probe) if probe else "", "text": "", "note": ""})
+        w.writerows(table)
     print(f"wrote {OUT}: {sum(counts.values())} rows {counts}")
+    if CASE_NAME != "30":
+        print(f"wrote {write_xlsx(table, OUT.with_suffix('.xlsx'))} (same rows, for Excel)")
+
+
+def write_xlsx(table, path):
+    """Excel copy of the worksheet: wrapped text, the two columns to fill highlighted."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "worksheet"
+    ws.append(COLUMNS)
+    for row in table:
+        ws.append([row[c] for c in COLUMNS])
+    widths = {"id": 7, "group": 11, "scenario": 48, "style": 28, "edits": 40, "probe_edits": 30, "text": 50, "note": 40}
+    fill = PatternFill("solid", fgColor="FFF2CC")
+    for i, c in enumerate(COLUMNS, start=1):
+        col = ws.cell(row=1, column=i).column_letter
+        ws.column_dimensions[col].width = widths[c]
+        ws.cell(row=1, column=i).font = Font(bold=True)
+        for r in range(1, len(table) + 2):
+            cell = ws.cell(row=r, column=i)
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+            if c in ("text", "note") and r > 1:
+                cell.fill = fill
+    ws.freeze_panes = "C2"
+    wb.save(path)
+    return path
 
 
 if __name__ == "__main__":
