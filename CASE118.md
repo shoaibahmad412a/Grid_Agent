@@ -251,3 +251,9 @@ What it shows:
     (33 %).
   - The 30-bus requests are short and regular. The 118-bus benchmark, with
     more varied wording, will show whether the gap to the LLM grows.
+
+## Edge cases (H01-H30)
+
+A second, harder set of 30 near-boundary requests lives next to the main
+files. Every script takes `--set edge` to use it, and its results go to
+`results/case118/edge/`. See [EDGE_CASES.md](EDGE_CASES.md).

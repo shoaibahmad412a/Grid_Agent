@@ -6,8 +6,9 @@ It copies the researcher's words exactly; it never writes or changes wording.
 Refuses to run while any row has an empty text or note, and refuses to overwrite
 existing benchmark files unless --force is given.
 
-Usage: python scripts/worksheet_to_benchmark.py [--case 30|118] [--force]
-(--case 118 reads and writes the files in data/case118/.)
+Usage: python scripts/worksheet_to_benchmark.py [--case 30|118] [--set main|edge] [--force]
+(--case 118 reads and writes the files in data/case118/; --set edge reads
+edge_worksheet.csv/.xlsx and writes edge_requests.jsonl and edge_ground_truth.jsonl.)
 """
 import argparse
 import csv
@@ -53,6 +54,9 @@ def convert(rows):
                 "edits": json.loads(r["edits"] or "[]"), "note": r["note"].strip()}
         if r["probe_edits"].strip():
             item["probe_edits"] = json.loads(r["probe_edits"])
+        for extra in ("category", "pair"):   # edge set only: for the by-category and twin-pair tables
+            if (r.get(extra) or "").strip():
+                item[extra] = r[extra].strip()
         truth.append(item)
     return reqs, truth
 

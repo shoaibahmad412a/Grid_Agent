@@ -4,6 +4,10 @@ a. feasibility and edit accuracy by mode (grouped bars, error bars = std over re
 b. heatmap request group x mode, cell = success rate
 c. energy and latency per decision by mode, with the DC-OPF solve for scale
 d. (several models only) success rate by mode for every model, and $ per decision
+e. (edge set only) heatmap edge category x mode, each category split into its
+   feasible side and its refusal side, cell = success rate
+f. (edge set only) twin pairs by mode: % of pairs with both sides right, both
+   dispatched (missed the infeasible side) and both refused (over-cautious)
 
 Figures a and b are drawn once per series: the model for API runs with
 --models ("gpt-6-luna"), or the backend for the pilot and the others ("api",
@@ -14,7 +18,9 @@ with the model name: --case 118 --model gpt-6-luna -> results/case118/gpt-6-luna
 gpt-6-luna_a_feasibility_accuracy_gpt-6-luna.png, ... (run evaluate_runs.py
 --model first for the energy figure).
 
-Usage: python scripts/make_figures.py [--truth PATH] [--runs DIR] [--model NAME]
+With --set edge every path moves to the edge set (results/case118/edge/...).
+
+Usage: python scripts/make_figures.py [--case 118] [--set main|edge] [--truth PATH] [--runs DIR] [--model NAME]
 """
 import argparse
 import json
@@ -27,7 +33,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.evaluate import GROUPS, aggregate, load_runs, model_dir, read_jsonl, score_all, select_model
+from src.evaluate import GROUPS, aggregate, load_runs, model_dir, read_jsonl, score_all, select_model, twin_table
 from src.network import load_case
 from src.pricing import model_slug, series_label, short_name
 
@@ -183,6 +189,86 @@ def fig_d(by_mode, df):
     out.to_csv(FIG / f"{PREFIX}d_model_comparison.csv", index=False)
 
 
+EDGE_CATEGORIES = ["twin", "islanding", "combined", "wording"]
+
+
+def edge_rows(d):
+    """(label, mask) for the rows of figure e: every category split into feasible and refusal side."""
+    rows = []
+    for c in EDGE_CATEGORIES:
+        for imp, side in ((False, "feasible"), (True, "refuse")):
+            m = (d["category"] == c) & (d["impossible"].astype(bool) == imp)
+            if m.any():
+                rows.append((f"{c} ({side})", m))
+    return rows
+
+
+def fig_e(df, backend):
+    """Edge set: success % by category side x mode for one series."""
+    import pandas as pd
+    d = df[(df["series"] == backend) & df["category"].notna()]
+    if d.empty:
+        return
+    modes = sorted(d["mode"].unique())
+    rows = edge_rows(d)
+    grid = np.full((len(rows), len(modes)), np.nan)
+    for i, (_, m) in enumerate(rows):
+        for j, mode in enumerate(modes):
+            s = d[m & (d["mode"] == mode)]["success"]
+            if len(s):
+                grid[i, j] = s.astype(float).mean() * 100
+    fig, ax = plt.subplots(figsize=(5.6, 4.4), dpi=150)
+    im = ax.imshow(grid, cmap=SEQ, vmin=0, vmax=100, aspect="auto")
+    for i in range(len(rows)):
+        for j in range(len(modes)):
+            v = grid[i, j]
+            ax.text(j, i, "n/a" if np.isnan(v) else f"{v:.0f}%", ha="center", va="center", fontsize=9,
+                    color="white" if not np.isnan(v) and v > 55 else INK)
+    ax.set_xticks(range(len(modes)), [f"M{m}" for m in modes])
+    ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+    ax.set_title(f"Edge cases: success by category and mode ({backend})", loc="left", fontsize=11,
+                 fontweight="bold", color=INK)
+    for s in ax.spines.values():
+        s.set_visible(False)
+    ax.tick_params(colors=INK2, length=0)
+    cb = fig.colorbar(im, ax=ax, shrink=0.8)
+    cb.outline.set_visible(False)
+    cb.set_label("% success", color=INK2)
+    fig.tight_layout()
+    fig.savefig(FIG / f"{PREFIX}e_edge_category_heatmap_{backend}.png")
+    plt.close(fig)
+    pd.DataFrame(grid, index=[r[0] for r in rows], columns=[f"M{m}" for m in modes]) \
+        .to_csv(FIG / f"{PREFIX}e_edge_category_heatmap_{backend}.csv")
+
+
+def fig_f(df):
+    """Edge set: twin pairs by mode, one panel per series (both right / both dispatched / both refused)."""
+    t = twin_table(df, ["series", "mode"])
+    if t.empty:
+        return
+    series = sorted(t["series"].unique())
+    fig, axes = plt.subplots(1, len(series), figsize=(3.4 * len(series) + 0.6, 3.8), dpi=150, squeeze=False)
+    parts = (("both_correct_pct", BLUE, "both right"), ("both_dispatched_pct", ORANGE, "both dispatched"),
+             ("both_refused_pct", "#52514e", "both refused"))
+    for ax, s in zip(axes[0], series):
+        d = t[t["series"] == s].sort_values("mode")
+        x = np.arange(len(d))
+        w = 0.26
+        for k, (col, colour, label) in enumerate(parts):
+            ax.bar(x + (k - 1) * w, d[f"{col}_mean"], w * 0.92, yerr=d[f"{col}_std"], color=colour, label=label,
+                   error_kw={"ecolor": INK2, "elinewidth": 1, "capsize": 2})
+        ax.set_xticks(x, [f"M{m}" for m in d["mode"]])
+        ax.set_ylim(0, 112)
+        _style(ax, series_label(s), "% of twin pairs")
+    axes[0][0].legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1.08), ncols=3, fontsize=8)
+    fig.suptitle("Twin pairs: one side just feasible, the other just infeasible", x=0.01, ha="left",
+                 fontsize=11, fontweight="bold", color=INK)
+    fig.tight_layout()
+    fig.savefig(FIG / f"{PREFIX}f_twin_pairs.png")
+    plt.close(fig)
+    t.to_csv(FIG / f"{PREFIX}f_twin_pairs.csv", index=False)
+
+
 def main():
     global FIG, PREFIX
     ap = argparse.ArgumentParser()
@@ -206,9 +292,14 @@ def main():
     if df.empty:
         raise SystemExit("no scored runs found in " + a.runs)
     by_mode = aggregate(df, ["series", "mode"])
+    edge = df["category"].notna().any()
     for b in sorted(df["series"].unique()):
         fig_a(by_mode, b)
         fig_b(df, b)
+        if edge:
+            fig_e(df, b)
+    if edge:
+        fig_f(df)
     if df["series"].nunique() > 1:
         fig_d(by_mode, df)
     opf_energy = json.loads(e_path.read_text()) if e_path.exists() else {}
