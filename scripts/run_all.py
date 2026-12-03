@@ -10,8 +10,10 @@ Usage examples:
       --all --repeats 3 --max-spend 1.00
   python scripts/run_all.py --case 118 --modes all --backend ollama --models gpt-oss:20b --all
   python scripts/run_all.py --modes 2,3,4 --backend rules --all      # rule-based baseline (no LLM)
+  python scripts/run_all.py --case 118 --set edge --modes all --backend api --models gpt-6-luna --all --repeats 3
 
---case 118 reads data/case118/ and writes results/case118/. --prompt picks the
+--case 118 reads data/case118/ and writes results/case118/. --set edge runs the
+edge cases H01-H30 (data/case118/edge_*.jsonl) and writes results/case118/edge/. --prompt picks the
 system-prompt version (v1 for the 30-bus pilot by default, v2 otherwise).
 
 Output: results/runs/<series>_m<k>_r<n>.jsonl (records) and

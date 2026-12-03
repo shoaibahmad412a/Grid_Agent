@@ -96,7 +96,8 @@ def score_record(rec: dict, item: dict, net: Network, gt_cache: dict | None = No
            "cost_usd": rec["cost_usd"] if rec.get("cost_usd") is not None else cost_usd(
                rec.get("model"), rec.get("tokens_in"), rec.get("tokens_out"), rec.get("tokens_cached"),
                backend=rec.get("backend") or "api"),
-           "energy_kwh": rec.get("energy_kwh"), "extra_changes": len(rec.get("extra_changes") or [])}
+           "energy_kwh": rec.get("energy_kwh"), "extra_changes": len(rec.get("extra_changes") or []),
+           "category": item.get("category"), "pair": item.get("pair")}   # edge set only, else None
 
     if impossible:
         out.update(edit_correct=None if rec["mode"] == 1 else refused, feasible=None, feasible_strict=None,
@@ -252,12 +253,54 @@ def write_tables(df: pd.DataFrame, out_dir="results/tables", prefix: str = "") -
     several = df.groupby("backend")["model"].nunique().max() > 1   # several models per backend
     by_group = aggregate(df, ["backend", "model", "mode", "group"] if several else ["backend", "mode", "group"])
     frames = [("by_mode", by_mode), ("by_group", by_group)]
+    if "category" in df and df["category"].notna().any():   # edge set: by category and twin pairs
+        keys = ["backend", "model", "mode"] if several else ["backend", "mode"]
+        frames.append(("by_category", aggregate(df[df["category"].notna()], keys + ["category"])))
+        if df["pair"].notna().any():
+            frames.append(("twin_pairs", twin_table(df, keys)))
     if "cost_usd" in df:
         frames.append(("cost" if prefix else "cost_by_model", cost_table(df)))
     for name, t in frames:
         t.to_csv(out / f"{prefix}{name}.csv", index=False, encoding="utf-8")
         (out / f"{prefix}{name}.md").write_text(to_markdown(t), encoding="utf-8")
     return dict(frames)
+
+
+def twin_table(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Twin-pair results (edge set): each pair has one just-feasible and one just-infeasible request.
+
+    Per (by..., repeat) slice and then mean over repeats, in % of pairs:
+      both_correct_pct   both members scored a success (the agent found the boundary)
+      both_dispatched_pct  both got a dispatch (the agent missed that one side is impossible)
+      both_refused_pct   both refused (the agent was over-cautious on the feasible side)
+    """
+    d = df[df["pair"].notna()]
+    rows = []
+    for keys, g in d.groupby(by + ["repeat"], dropna=False):
+        keys = keys if isinstance(keys, tuple) else (keys,)
+        both = disp = ref = n = 0
+        for _, p in g.groupby("pair"):
+            if len(p) != 2:
+                continue
+            n += 1
+            both += bool(p["success"].all())
+            disp += bool((~p["refused"].astype(bool)).all())
+            ref += bool(p["refused"].astype(bool).all())
+        if n:
+            rows.append({**dict(zip(by + ["repeat"], keys)), "pairs": n, "both_correct_pct": both / n * 100,
+                         "both_dispatched_pct": disp / n * 100, "both_refused_pct": ref / n * 100})
+    if not rows:
+        return pd.DataFrame()
+    pr = pd.DataFrame(rows)
+    out = []
+    for keys, g in pr.groupby(by, dropna=False):
+        keys = keys if isinstance(keys, tuple) else (keys,)
+        row = {**dict(zip(by, keys)), "repeats": len(g), "pairs": int(g["pairs"].max())}
+        for m in ("both_correct_pct", "both_dispatched_pct", "both_refused_pct"):
+            row[f"{m}_mean"] = g[m].mean()
+            row[f"{m}_std"] = g[m].std(ddof=0) if len(g) > 1 else 0.0
+        out.append(row)
+    return pd.DataFrame(out)
 
 
 def cost_table(df: pd.DataFrame) -> pd.DataFrame:

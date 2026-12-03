@@ -12,7 +12,7 @@ import argparse
 import json
 
 import _common  # noqa: F401
-from _common import CASE, CASE_NAME, REQUESTS, TRUTH, add_case_arg
+from _common import CASE, CASE_NAME, REQUESTS, SET_NAME, TRUTH, add_case_arg
 
 from src.checker import blocking, check
 from src.dcopf import solve_dcopf
@@ -52,14 +52,16 @@ def validate(requests_path, truth_path) -> tuple[list[str], int]:
     if set(rid) == set(tid) and len(rid) == len(set(rid)):
         out.append("  ok    every request has exactly one ground truth")
 
-    fixed = CASE_NAME == "30"   # the pilot has fixed group sizes; larger benchmarks only need every group
-    out.append("\n[2] groups (target 10/10/8/6/6)" if fixed else "\n[2] groups (every group needs at least one item)")
+    fixed = CASE_NAME == "30" and SET_NAME == "main"   # the pilot has fixed group sizes
+    every = SET_NAME == "main"   # the main benchmarks need every group; the edge set is built by category
+    out.append("\n[2] groups (target 10/10/8/6/6)" if fixed else
+               "\n[2] groups (every group needs at least one item)" if every else "\n[2] groups (counts only)")
     for r in reqs:
         if r.get("group") not in GROUPS:
             flag(f"{r.get('id')}: invalid group {r.get('group')!r}; allowed: {', '.join(GROUPS)}")
     counts = {g: sum(r.get("group") == g for r in reqs) for g in GROUPS}
     for g in GROUPS:
-        good = counts[g] == TARGET_COUNTS[g] if fixed else counts[g] > 0
+        good = counts[g] == TARGET_COUNTS[g] if fixed else (counts[g] > 0 or not every)
         mark = "ok   " if good else "FLAG "
         if not good:
             flags += 1

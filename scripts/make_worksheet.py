@@ -230,6 +230,8 @@ def main():
     add_case_arg(ap)
     ap.add_argument("--force", action="store_true", help="overwrite an existing worksheet")
     a = ap.parse_args()
+    if a.bench != "main":
+        raise SystemExit("the edge-case worksheet is written by scripts/make_edge_worksheet.py")
     if OUT.exists() and not a.force:
         raise SystemExit(f"{OUT} exists (it may hold your wording); use --force to overwrite")
     net = load_case(str(CASE))
@@ -253,20 +255,23 @@ def main():
         print(f"wrote {write_xlsx(table, OUT.with_suffix('.xlsx'))} (same rows, for Excel)")
 
 
-def write_xlsx(table, path):
-    """Excel copy of the worksheet: wrapped text, the two columns to fill highlighted."""
+def write_xlsx(table, path, columns=None):
+    """Excel copy of the worksheet: wrapped text, the two columns to fill highlighted.
+
+    columns: the column order (default COLUMNS; the edge worksheet adds category and pair)."""
+    columns = columns or COLUMNS
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
     wb = Workbook()
     ws = wb.active
     ws.title = "worksheet"
-    ws.append(COLUMNS)
+    ws.append(columns)
     for row in table:
-        ws.append([row[c] for c in COLUMNS])
-    widths = {"id": 7, "group": 11, "scenario": 48, "style": 28, "edits": 40, "probe_edits": 30, "text": 50, "note": 40}
+        ws.append([row[c] for c in columns])
+    widths = {"id": 7, "group": 11, "category": 11, "pair": 6, "scenario": 48, "style": 28, "edits": 40, "probe_edits": 30, "text": 50, "note": 40}
     fill = PatternFill("solid", fgColor="FFF2CC")
-    for i, c in enumerate(COLUMNS, start=1):
+    for i, c in enumerate(columns, start=1):
         col = ws.cell(row=1, column=i).column_letter
         ws.column_dimensions[col].width = widths[c]
         ws.cell(row=1, column=i).font = Font(bold=True)
