@@ -1,0 +1,5 @@
+series,mode,feasibility_pct_mean,feasibility_pct_std,edit_accuracy_mean,edit_accuracy_std
+gpt-6-luna,1,0.0,0.0,,
+gpt-6-luna,2,100.0,0.0,66.66666666666666,0.0
+gpt-6-luna,3,100.0,0.0,96.66666666666667,0.0
+gpt-6-luna,4,100.0,0.0,96.66666666666667,0.0

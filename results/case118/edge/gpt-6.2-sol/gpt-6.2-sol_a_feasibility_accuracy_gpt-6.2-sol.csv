@@ -1,0 +1,5 @@
+series,mode,feasibility_pct_mean,feasibility_pct_std,edit_accuracy_mean,edit_accuracy_std
+gpt-6.2-sol,1,9.375,3.125,,
+gpt-6.2-sol,2,100.0,0.0,71.66666666666666,1.6666666666666643
+gpt-6.2-sol,3,100.0,0.0,96.66666666666667,0.0
+gpt-6.2-sol,4,100.0,0.0,96.66666666666667,0.0
