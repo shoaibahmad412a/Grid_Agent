@@ -1,0 +1,6 @@
+{
+  "energy_kwh_per_solve": 1.4769461249559225e-07,
+  "seconds_per_solve": 0.03473337049999827,
+  "repeats": 200,
+  "note": "codecarbon offline"
+}

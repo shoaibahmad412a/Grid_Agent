@@ -1,0 +1,9 @@
+,M1,M2,M3,M4
+twin (feasible),0.0,100.0,100.0,100.0
+twin (refuse),100.0,16.666666666666664,100.0,100.0
+islanding (feasible),0.0,100.0,100.0,66.66666666666666
+islanding (refuse),66.66666666666666,100.0,100.0,100.0
+combined (feasible),0.0,100.0,100.0,100.0
+combined (refuse),100.0,0.0,100.0,100.0
+wording (feasible),0.0,100.0,100.0,100.0
+wording (refuse),100.0,100.0,100.0,100.0

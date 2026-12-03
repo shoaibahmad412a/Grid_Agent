@@ -1,0 +1,5 @@
+backend,mode,repeats,pairs,both_correct_pct_mean,both_correct_pct_std,both_dispatched_pct_mean,both_dispatched_pct_std,both_refused_pct_mean,both_refused_pct_std
+api,1,2,6,0.0,0.0,0.0,0.0,75.0,8.333333333333343
+api,2,2,6,16.666666666666664,0.0,83.33333333333334,0.0,0.0,0.0
+api,3,2,6,100.0,0.0,0.0,0.0,0.0,0.0
+api,4,2,6,100.0,0.0,0.0,0.0,0.0,0.0

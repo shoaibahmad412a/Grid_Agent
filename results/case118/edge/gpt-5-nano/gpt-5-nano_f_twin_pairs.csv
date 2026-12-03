@@ -1,0 +1,5 @@
+series,mode,repeats,pairs,both_correct_pct_mean,both_correct_pct_std,both_dispatched_pct_mean,both_dispatched_pct_std,both_refused_pct_mean,both_refused_pct_std
+gpt-5-nano,1,2,6,0.0,0.0,75.0,8.333333333333343,0.0,0.0
+gpt-5-nano,2,2,6,0.0,0.0,100.0,0.0,0.0,0.0
+gpt-5-nano,3,2,6,100.0,0.0,0.0,0.0,0.0,0.0
+gpt-5-nano,4,2,6,91.66666666666667,8.333333333333329,8.333333333333332,8.333333333333332,0.0,0.0
